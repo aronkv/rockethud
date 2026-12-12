@@ -115,7 +115,7 @@ impl Default for Settings {
             scoreboard_source: ScoreboardSource::Auto,
             scoreboard_key: "Tab".into(),
             scoreboard_button: "LB".into(),
-            scoreboard_hide_delay_ms: 300,
+            scoreboard_hide_delay_ms: 0,
             show_server_line: true,
             show_location_line: true,
             show_ping_line: true,

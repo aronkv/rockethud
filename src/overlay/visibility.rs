@@ -20,9 +20,14 @@ pub struct Inputs {
     pub hide_delay: Duration,
 }
 
-/// Remembers when the scoreboard key was last seen down, for the hide delay.
+/// A quick tap of the scoreboard key still shows the overlay this long, so it can be read.
+const MIN_SHOWN: Duration = Duration::from_millis(400);
+
+/// Remembers the last press of the scoreboard key: when it began and was last seen down.
 #[derive(Debug, Default)]
 pub struct Visibility {
+    held: bool,
+    pressed_at: Option<Instant>,
     last_down: Option<Instant>,
 }
 
@@ -30,7 +35,7 @@ impl Visibility {
     pub fn update(&mut self, i: &Inputs, now: Instant) -> bool {
         // "Only inside Rocket League" comes first: then nothing shows outside the game.
         if i.only_in_rocket_league && !i.game_in_front {
-            self.last_down = None;
+            *self = Self::default();
             return false;
         }
         // Move mode shows the overlay whatever the mode, so it can be placed.
@@ -45,15 +50,20 @@ impl Visibility {
             // The scoreboard is a game thing: only while the game is in front.
             OverlayMode::Scoreboard => {
                 if !i.game_in_front {
-                    self.last_down = None;
+                    *self = Self::default();
                     return false;
                 }
                 if i.scoreboard_down {
+                    if !self.held {
+                        self.pressed_at = Some(now);
+                    }
+                    self.held = true;
                     self.last_down = Some(now);
                     return true;
                 }
-                // Short delay after release, so a quick tap does not flicker.
-                self.last_down.is_some_and(|t| now.duration_since(t) < i.hide_delay)
+                self.held = false;
+                let within = |since: Option<Instant>, limit| since.is_some_and(|t| now.duration_since(t) < limit);
+                within(self.last_down, i.hide_delay) || within(self.pressed_at, MIN_SHOWN)
             }
         }
     }
@@ -97,9 +107,38 @@ mod tests {
         assert!(!v.update(&i, t0)); // key not held
         i.scoreboard_down = true;
         assert!(v.update(&i, t0));
+        let released = t0 + Duration::from_secs(1);
+        assert!(v.update(&i, released));
         i.scoreboard_down = false;
-        assert!(v.update(&i, t0 + Duration::from_millis(200))); // within the delay
-        assert!(!v.update(&i, t0 + Duration::from_millis(350))); // delay over
+        assert!(v.update(&i, released + Duration::from_millis(200))); // within the delay
+        assert!(!v.update(&i, released + Duration::from_millis(350))); // delay over
+    }
+
+    #[test]
+    fn a_tap_stays_readable_but_a_long_press_hides_at_once() {
+        let mut v = Visibility::default();
+        let t0 = Instant::now();
+        let at = |ms| t0 + Duration::from_millis(ms);
+        let mut i = inputs(OverlayMode::Scoreboard);
+        i.hide_delay = Duration::ZERO;
+        for (down, ms, visible) in [
+            (true, 0, true), // tap
+            (false, 80, true),
+            (false, 390, true),
+            (false, 410, false),
+            (true, 1000, true), // long press
+            (true, 2000, true),
+            (false, 2040, false),
+            (true, 3000, true), // a second tap starts the time again
+            (false, 3080, true),
+            (true, 3300, true),
+            (false, 3380, true),
+            (false, 3600, true),
+            (false, 3710, false),
+        ] {
+            i.scoreboard_down = down;
+            assert_eq!(v.update(&i, at(ms)), visible, "at {ms} ms");
+        }
     }
 
     #[test]
