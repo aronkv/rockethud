@@ -1,0 +1,35 @@
+// Resources embedded in the exe by build.rs.
+#pragma code_page(65001)
+
+// Icon 1: shown by Explorer and used for the tray icon.
+1 ICON "rocketping.ico"
+
+// 24 = RT_MANIFEST. Only release builds ask for administrator rights (UAC prompt);
+// otherwise "cargo test" could not start its test program from a normal terminal.
+#ifdef REQUIRE_ADMIN
+1 24 "admin.manifest"
+#else
+1 24 "dev.manifest"
+#endif
+
+1 VERSIONINFO
+FILEVERSION 0,1,0,0
+PRODUCTVERSION 0,1,0,0
+FILETYPE 0x1
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904B0"
+        BEGIN
+            VALUE "FileDescription", "RocketPing - Rocket League server ping (unofficial)"
+            VALUE "ProductName", "RocketPing"
+            VALUE "FileVersion", "0.1.0"
+            VALUE "ProductVersion", "0.1.0"
+            VALUE "OriginalFilename", "rocketping.exe"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x409, 1200
+    END
+END

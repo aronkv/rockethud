@@ -1,0 +1,57 @@
+[package]
+name = "rocketping"
+version = "0.1.0"
+edition = "2024"
+description = "Rocket League server locator and live ping (unofficial, passive observation only)"
+license = "GPL-3.0-or-later"
+repository = "https://github.com/aronkv/rocketping"
+publish = false # distributed as an exe, not on crates.io
+
+[dependencies]
+anyhow = "1"
+chrono = "0.4"
+clap = { version = "4", features = ["derive"] }
+# "termination" also catches the console window being closed, so pktmon is stopped then too.
+ctrlc = { version = "3", features = ["termination"] }
+dns-lookup = "2"
+# ratatui re-exports crossterm (ratatui::crossterm), so we do not depend on crossterm directly
+# and cannot end up with two mismatched versions.
+ratatui = "0.29"
+regex = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+toml = "0.8"
+ureq = { version = "2", features = ["json"] }
+
+[dependencies.windows]
+version = "0.58"
+features = [
+    "Win32_Foundation",
+    "Win32_NetworkManagement_IpHelper",   # GetExtendedUdpTable, IcmpSendEcho
+    "Win32_Networking_WinSock",           # AF_INET / AF_INET6
+    "Win32_System_Diagnostics_ToolHelp",  # find RocketLeague.exe
+    "Win32_System_Console",               # UTF-8 console output
+    "Win32_UI_Shell",                     # IsUserAnAdmin
+    "Devices_Geolocation",                # Windows location service (WinRT)
+    "Foundation",
+    # overlay window
+    "Win32_Graphics_Gdi",                 # text drawing, DIB bitmaps
+    "Win32_UI_WindowsAndMessaging",       # window, messages, layered window
+    "Win32_UI_HiDpi",                     # per-monitor DPI awareness
+    "Win32_UI_Input_KeyboardAndMouse",    # RegisterHotKey
+    "Win32_System_LibraryLoader",         # GetModuleHandleW
+    "Win32_UI_Input_XboxController",      # XInput: read controller buttons (scoreboard)
+    # release build without a console window
+    "Win32_Storage_FileSystem",           # GetFileType (is the output redirected?)
+    "Win32_Security",                     # needed by CreateMutexW
+    "Win32_System_Threading",             # CreateMutexW: only one copy at a time
+    "Win32_System_SystemInformation",     # System32 path
+    "Win32_System_Com",                   # CoTaskMemFree (Documents folder path)
+]
+
+[build-dependencies]
+embed-resource = "3"                      # icon + manifest
+
+[profile.release]
+lto = true
+codegen-units = 1 # slower build, slightly smaller and faster program

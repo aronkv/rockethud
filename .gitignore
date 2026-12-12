@@ -1,0 +1,13 @@
+# build output and packages
+/target
+/dist
+/THIRD-PARTY-LICENSES.txt
+
+# logs and captures (they contain server addresses and your approximate location)
+*.log
+*.etl
+
+# personal settings and caches
+config.toml
+!/.cargo/config.toml
+places.json
