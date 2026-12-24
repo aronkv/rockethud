@@ -1,4 +1,4 @@
-//! Controller buttons via XInput (read-only).
+//! Controller input (read-only): Xbox-style pads via XInput, PlayStation pads via sony.rs.
 //!
 //! XInput is the Windows API for Xbox-style controllers. Reading the pad state does
 //! not change anything for the game: several programs can read the same controller.
@@ -6,18 +6,64 @@
 //! - Xbox 360 / One / Series controllers (wired, wireless adapter, Bluetooth): yes.
 //! - Controllers that a driver turns into a virtual Xbox pad (e.g. DS4Windows for
 //!   PlayStation pads): yes, through that virtual pad.
-//! - PlayStation, Switch and other controllers used directly or through Steam Input:
-//!   no. Steam Input's virtual pad exists only inside the game it serves, so other
-//!   programs cannot see it.
+//! - DualShock 4 and DualSense used directly: not through XInput, see sony.rs.
+//! - Switch and other controllers used directly or through Steam Input: no. Steam
+//!   Input's virtual pad exists only inside the game it serves, so other programs
+//!   cannot see it.
 
 use std::time::{Duration, Instant};
 
+use serde::{Deserialize, Serialize};
+use windows::Win32::Foundation::{HWND, LPARAM};
 use windows::Win32::UI::Input::XboxController::{XINPUT_STATE, XInputGetState};
 
 use crate::log;
+use crate::sony::SonyWatch;
+
+// Button bits, from XInput.h (XINPUT_GAMEPAD_*). XInput does not use the last two.
+pub const UP: u16 = 0x0001;
+pub const DOWN: u16 = 0x0002;
+pub const LEFT: u16 = 0x0004;
+pub const RIGHT: u16 = 0x0008;
+pub const START: u16 = 0x0010;
+pub const BACK: u16 = 0x0020;
+pub const LS: u16 = 0x0040;
+pub const RS: u16 = 0x0080;
+pub const LB: u16 = 0x0100;
+pub const RB: u16 = 0x0200;
+pub const A: u16 = 0x1000;
+pub const B: u16 = 0x2000;
+pub const X: u16 = 0x4000;
+pub const Y: u16 = 0x8000;
+/// The PS button.
+pub const GUIDE: u16 = 0x0400;
+/// The PlayStation touchpad, pressed down.
+pub const TOUCHPAD: u16 = 0x0800;
+
+/// What a controller reports, in XInput's units.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct PadState {
+    /// The button bits above.
+    pub buttons: u16,
+    pub lt: u8,
+    pub rt: u8,
+    /// Sticks: (x, y), right and up are positive.
+    pub left: (i16, i16),
+    pub right: (i16, i16),
+}
+
+impl PadState {
+    /// Is the player touching this controller? (Resting sticks are never exactly 0.)
+    fn in_use(&self) -> bool {
+        const RESTING: u16 = 8000;
+        self.buttons != 0
+            || self.lt.max(self.rt) > TRIGGER_THRESHOLD
+            || [self.left.0, self.left.1, self.right.0, self.right.1].iter().any(|v| v.unsigned_abs() > RESTING)
+    }
+}
 
 /// A controller button, named like on an Xbox pad.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum PadButton {
     A,
     B,
@@ -37,7 +83,7 @@ pub enum PadButton {
     DPadRight,
 }
 
-const ALL: [PadButton; 16] = [
+pub const ALL: [PadButton; 16] = [
     PadButton::A,
     PadButton::B,
     PadButton::X,
@@ -85,46 +131,70 @@ impl PadButton {
         ALL.into_iter().find(|b| b.name().eq_ignore_ascii_case(name.trim()))
     }
 
-    /// Is this button pressed in a raw XInput state (buttons bit mask + triggers)?
-    pub fn is_down(self, buttons: u16, left_trigger: u8, right_trigger: u8) -> bool {
-        let mask: u16 = match self {
-            // Bit values from XInput.h (XINPUT_GAMEPAD_*).
-            PadButton::DPadUp => 0x0001,
-            PadButton::DPadDown => 0x0002,
-            PadButton::DPadLeft => 0x0004,
-            PadButton::DPadRight => 0x0008,
-            PadButton::Start => 0x0010,
-            PadButton::Back => 0x0020,
-            PadButton::LS => 0x0040,
-            PadButton::RS => 0x0080,
-            PadButton::LB => 0x0100,
-            PadButton::RB => 0x0200,
-            PadButton::A => 0x1000,
-            PadButton::B => 0x2000,
-            PadButton::X => 0x4000,
-            PadButton::Y => 0x8000,
-            PadButton::LT => return left_trigger > TRIGGER_THRESHOLD,
-            PadButton::RT => return right_trigger > TRIGGER_THRESHOLD,
+    pub fn is_down(self, state: &PadState) -> bool {
+        let mask = match self {
+            PadButton::DPadUp => UP,
+            PadButton::DPadDown => DOWN,
+            PadButton::DPadLeft => LEFT,
+            PadButton::DPadRight => RIGHT,
+            PadButton::Start => START,
+            PadButton::Back => BACK,
+            PadButton::LS => LS,
+            PadButton::RS => RS,
+            PadButton::LB => LB,
+            PadButton::RB => RB,
+            PadButton::A => A,
+            PadButton::B => B,
+            PadButton::X => X,
+            PadButton::Y => Y,
+            PadButton::LT => return state.lt > TRIGGER_THRESHOLD,
+            PadButton::RT => return state.rt > TRIGGER_THRESHOLD,
         };
-        buttons & mask != 0
+        state.buttons & mask != 0
     }
 }
 
+/// Number of XInput slots; PlayStation input comes after them in `PadWatch::states`.
+const SLOTS: usize = 4;
+
 /// Polls the connected controllers.
 pub struct PadWatch {
-    connected: [bool; 4],
+    connected: [bool; SLOTS],
     scanned: Option<Instant>,
+    sony: SonyWatch,
+    /// Index (see `states`) of the controller that was used last.
+    active: usize,
 }
 
 impl PadWatch {
     pub fn new() -> Self {
-        Self { connected: [false; 4], scanned: None }
+        Self { connected: [false; SLOTS], scanned: None, sony: SonyWatch::default(), active: 0 }
     }
 
-    fn state(slot: u32) -> Option<XINPUT_STATE> {
+    /// Follow PlayStation controllers too (their input arrives as messages to `hwnd`).
+    pub fn watch_sony(&mut self, hwnd: HWND, wanted: bool) {
+        self.sony.update(hwnd, wanted);
+    }
+
+    /// Handle WM_INPUT.
+    pub fn on_raw_input(&mut self, lparam: LPARAM) {
+        self.sony.on_input(lparam);
+    }
+
+    fn slot_state(slot: usize) -> Option<PadState> {
         let mut st = XINPUT_STATE::default();
         // SAFETY: read-only query into a local struct. 0 = ERROR_SUCCESS.
-        (unsafe { XInputGetState(slot, &mut st) } == 0).then_some(st)
+        if unsafe { XInputGetState(slot as u32, &mut st) } != 0 {
+            return None;
+        }
+        let g = st.Gamepad;
+        Some(PadState {
+            buttons: g.wButtons.0,
+            lt: g.bLeftTrigger,
+            rt: g.bRightTrigger,
+            left: (g.sThumbLX, g.sThumbLY),
+            right: (g.sThumbRX, g.sThumbRY),
+        })
     }
 
     /// Asking an empty slot is slow (it can take milliseconds), so find out which of
@@ -133,7 +203,7 @@ impl PadWatch {
         if self.scanned.is_some_and(|t| t.elapsed() < Duration::from_secs(2)) {
             return;
         }
-        let now: [bool; 4] = std::array::from_fn(|i| Self::state(i as u32).is_some());
+        let now: [bool; SLOTS] = std::array::from_fn(|i| Self::slot_state(i).is_some());
         if now != self.connected {
             log::debug(&format!("XInput controllers connected (slots 0-3): {now:?}"));
         }
@@ -141,21 +211,51 @@ impl PadWatch {
         self.scanned = Some(Instant::now());
     }
 
+    /// The state of every connected controller: the XInput slots, then PlayStation.
+    fn states(&mut self) -> [Option<PadState>; SLOTS + 1] {
+        self.rescan();
+        std::array::from_fn(|i| {
+            if i == SLOTS {
+                self.sony.state()
+            } else if self.connected[i] {
+                Self::slot_state(i)
+            } else {
+                None
+            }
+        })
+    }
+
+    /// The controller being played with (the one used last), if any is connected.
+    pub fn current(&mut self) -> Option<PadState> {
+        let states = self.states();
+        self.active = pick_active(&states, self.active);
+        states[self.active]
+    }
+
     /// All buttons held on any connected controller. Used only while the menu waits
     /// for "press a button..." (rebinding).
     pub fn buttons_down(&mut self) -> Vec<PadButton> {
-        ALL.into_iter().filter(|b| self.is_down(*b)).collect()
+        let states = self.states();
+        ALL.into_iter().filter(|b| states.iter().flatten().any(|s| b.is_down(s))).collect()
     }
 
     /// Is `button` held on any connected controller?
     pub fn is_down(&mut self, button: PadButton) -> bool {
-        self.rescan();
-        (0..4u32).filter(|i| self.connected[*i as usize]).any(|i| {
-            Self::state(i).is_some_and(|st| {
-                let g = st.Gamepad;
-                button.is_down(g.wButtons.0, g.bLeftTrigger, g.bRightTrigger)
-            })
-        })
+        self.states().iter().flatten().any(|s| button.is_down(s))
+    }
+}
+
+/// Stay with the active controller until it is unplugged, or left alone while another
+/// one is used.
+fn pick_active(states: &[Option<PadState>], active: usize) -> usize {
+    let in_use = |s: &Option<PadState>| s.is_some_and(|s| s.in_use());
+    if in_use(&states[active]) {
+        return active;
+    }
+    let other = states.iter().position(in_use);
+    match states[active] {
+        Some(_) => other.unwrap_or(active),
+        None => other.or_else(|| states.iter().position(Option::is_some)).unwrap_or(active),
     }
 }
 
@@ -174,11 +274,24 @@ mod tests {
 
     #[test]
     fn button_bits() {
-        assert!(PadButton::LB.is_down(0x0100, 0, 0));
-        assert!(!PadButton::LB.is_down(0x0200, 0, 0));
-        assert!(PadButton::LT.is_down(0, 200, 0));
-        assert!(!PadButton::LT.is_down(0, 10, 0));
-        assert!(PadButton::Y.is_down(0x8000, 0, 0));
+        let state = |buttons, lt| PadState { buttons, lt, ..PadState::default() };
+        assert!(PadButton::LB.is_down(&state(0x0100, 0)));
+        assert!(!PadButton::LB.is_down(&state(0x0200, 0)));
+        assert!(PadButton::LT.is_down(&state(0, 200)));
+        assert!(!PadButton::LT.is_down(&state(0, 10)));
+        assert!(PadButton::Y.is_down(&state(0x8000, 0)));
+    }
+
+    #[test]
+    fn the_controller_in_use_is_active() {
+        let idle = Some(PadState { left: (900, -1200), ..PadState::default() }); // stick drift
+        let used = Some(PadState { buttons: A, ..PadState::default() });
+        assert_eq!(pick_active(&[idle, None, idle], 0), 0);
+        assert_eq!(pick_active(&[idle, None, used], 0), 2); // the other one is used
+        assert_eq!(pick_active(&[used, None, used], 2), 2); // both: no jumping around
+        assert_eq!(pick_active(&[idle, None, idle], 2), 2); // stays after the last press
+        assert_eq!(pick_active(&[None, idle, None], 0), 1); // unplugged
+        assert_eq!(pick_active(&[None, None, None], 1), 1);
     }
 }
 

@@ -6,10 +6,21 @@
 //!   Open this menu          [ F6 ]
 
 use crate::app::Tone;
-use crate::config::{KeySlot, OverlayMode, ScoreboardSource, Settings};
+use super::skins::button_name;
+use crate::binds;
+use crate::config::{Controller, KeySlot, OverlayMode, ScoreboardSource, Settings};
+use crate::pad::PadButton;
 
 /// Width of the label column, in characters.
 pub const LABEL_WIDTH: usize = 24;
+
+/// The menu has two pages.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Page {
+    Main,
+    /// What each controller button does (texts of the controller overlay).
+    Binds,
+}
 
 /// A setting changed with Left/Right (or a click / the mouse wheel).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -27,6 +38,10 @@ pub enum Field {
     LineWarning,
     WarnMs,
     BadMs,
+    Controller,
+    ControllerSize,
+    ControllerOpacity,
+    ControllerShowBinds,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -34,6 +49,9 @@ pub enum Action {
     ResetHotkeys,
     ResetPosition,
     Close,
+    OpenBinds,
+    ResetBinds,
+    Back,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -47,12 +65,14 @@ pub enum Item {
     Key(KeySlot),
     /// The manual scoreboard controller button.
     PadButton,
+    /// What this controller button does; changed like a field.
+    Bind(PadButton),
     Action(Action),
 }
 
 impl Item {
     pub fn selectable(&self) -> bool {
-        matches!(self, Item::Field(_) | Item::Key(_) | Item::PadButton | Item::Action(_))
+        matches!(self, Item::Field(_) | Item::Key(_) | Item::PadButton | Item::Bind(_) | Item::Action(_))
     }
 }
 
@@ -66,7 +86,47 @@ pub struct Context {
 }
 
 /// The rows, depending on the current settings (scoreboard rows only when relevant).
-pub fn items(s: &Settings) -> Vec<Item> {
+pub fn items(s: &Settings, page: Page) -> Vec<Item> {
+    match page {
+        Page::Main => main_items(s),
+        Page::Binds => binds_items(),
+    }
+}
+
+/// The controller buttons in the order of the menu.
+const BIND_ROWS: [PadButton; 16] = [
+    PadButton::RT,
+    PadButton::LT,
+    PadButton::A,
+    PadButton::B,
+    PadButton::X,
+    PadButton::Y,
+    PadButton::RB,
+    PadButton::LB,
+    PadButton::RS,
+    PadButton::LS,
+    PadButton::Back,
+    PadButton::Start,
+    PadButton::DPadUp,
+    PadButton::DPadDown,
+    PadButton::DPadLeft,
+    PadButton::DPadRight,
+];
+
+fn binds_items() -> Vec<Item> {
+    let mut v = vec![
+        Item::Title("ROCKETPING  -  CONTROLLER BINDS"),
+        Item::Note("The text shown while you hold a button. Set it to what you use in the game.".into()),
+        Item::Note("(The game keeps your own bindings encrypted, so they cannot be read from there.)".into()),
+    ];
+    v.extend(BIND_ROWS.map(Item::Bind));
+    v.push(Item::Action(Action::ResetBinds));
+    v.push(Item::Action(Action::Back));
+    v.push(Item::Note("Up/Down: choose   Left/Right: change   Esc: back".into()));
+    v
+}
+
+fn main_items(s: &Settings) -> Vec<Item> {
     let mut v = vec![Item::Title("ROCKETPING  -  SETTINGS"), Item::Field(Field::Visibility)];
     v.push(Item::Note(match s.overlay_mode {
         OverlayMode::Always if s.only_in_rocket_league => "Always visible while Rocket League is in front.".into(),
@@ -97,6 +157,16 @@ pub fn items(s: &Settings) -> Vec<Item> {
         Field::BadMs,
     ] {
         v.push(Item::Field(f));
+    }
+    v.push(Item::Section("CONTROLLER"));
+    v.push(Item::Field(Field::Controller));
+    if s.controller != Controller::Off {
+        v.push(Item::Field(Field::ControllerSize));
+        v.push(Item::Field(Field::ControllerOpacity));
+        v.push(Item::Field(Field::ControllerShowBinds));
+        if s.controller_show_binds {
+            v.push(Item::Action(Action::OpenBinds));
+        }
     }
     v.push(Item::Section("HOTKEYS"));
     for slot in KeySlot::HOTKEYS {
@@ -129,6 +199,10 @@ pub fn field_label(f: Field) -> &'static str {
         Field::LineWarning => "Line: warnings",
         Field::WarnMs => "Yellow from",
         Field::BadMs => "Red from",
+        Field::Controller => "Show controller",
+        Field::ControllerSize => "Controller size",
+        Field::ControllerOpacity => "Controller opacity",
+        Field::ControllerShowBinds => "Show binds",
     }
 }
 
@@ -154,6 +228,25 @@ pub fn field_value(f: Field, s: &Settings, ctx: &Context) -> String {
         Field::LineWarning => on_off(s.show_warning_line),
         Field::WarnMs => format!("{} ms", s.warn_ms),
         Field::BadMs => format!("{} ms", s.bad_ms),
+        Field::Controller => match s.controller {
+            Controller::Off => "Off",
+            Controller::Xbox => "Xbox",
+            Controller::Ps4 => "PS4",
+            Controller::Ps5 => "PS5",
+        }
+        .into(),
+        Field::ControllerSize => format!("{}%", s.controller_size),
+        Field::ControllerOpacity => format!("{}%", (s.controller_opacity * 100.0).round()),
+        Field::ControllerShowBinds => on_off(s.controller_show_binds),
+    }
+}
+
+/// Change a row one step, if it is one that Left/Right can change.
+pub fn change(item: &Item, s: &mut Settings, dir: i32) {
+    match item {
+        Item::Field(f) => adjust(*f, s, dir),
+        Item::Bind(b) => binds::cycle(&mut s.controller_binds, *b, dir),
+        _ => {}
     }
 }
 
@@ -188,6 +281,17 @@ pub fn adjust(f: Field, s: &mut Settings, dir: i32) {
         // Yellow must stay below red.
         Field::WarnMs => s.warn_ms = step(i64::from(s.warn_ms), 5, 5, i64::from(s.bad_ms) - 5) as u32,
         Field::BadMs => s.bad_ms = step(i64::from(s.bad_ms), 5, i64::from(s.warn_ms) + 5, 500) as u32,
+        Field::Controller => {
+            const ORDER: [Controller; 4] = [Controller::Off, Controller::Xbox, Controller::Ps4, Controller::Ps5];
+            let i = ORDER.iter().position(|c| *c == s.controller).unwrap_or(0) as i32;
+            s.controller = ORDER[(i + dir).rem_euclid(ORDER.len() as i32) as usize];
+        }
+        Field::ControllerSize => s.controller_size = step(i64::from(s.controller_size), 10, 50, 250) as u32,
+        Field::ControllerOpacity => {
+            let pct = step((s.controller_opacity * 100.0).round() as i64, 5, 20, 100);
+            s.controller_opacity = pct as f64 / 100.0;
+        }
+        Field::ControllerShowBinds => s.controller_show_binds = !s.controller_show_binds,
     }
 }
 
@@ -219,11 +323,21 @@ pub fn row(item: &Item, s: &Settings, ctx: &Context) -> (String, Tone) {
             let tone = if waiting { Tone::Yellow } else { Tone::White };
             (format!("{:<LABEL_WIDTH$}[ {value} ]", "Scoreboard button"), tone)
         }
+        Item::Bind(b) => {
+            let text = match binds::text(&s.controller_binds, *b) {
+                "" => "-",
+                text => text,
+            };
+            (format!("{:<LABEL_WIDTH$}<  {text}  >", button_name(s.controller, *b)), Tone::White)
+        }
         Item::Action(a) => {
             let text = match a {
                 Action::ResetHotkeys => "> Reset hotkeys to defaults (F6 F7 F9 F10)",
                 Action::ResetPosition => "> Reset overlay position",
                 Action::Close => "> Close",
+                Action::OpenBinds => "> Controller binds...",
+                Action::ResetBinds => "> Reset to Rocket League's default bindings",
+                Action::Back => "> Back",
             };
             (text.to_string(), Tone::White)
         }
@@ -246,7 +360,7 @@ pub fn next_selectable(items: &[Item], from: usize, dir: i32) -> usize {
     from
 }
 
-/// A click on a Field row: on the "<" goes back one step, anywhere else forward.
+/// A click on a Field or Bind row: on the "<" goes back one step, anywhere else forward.
 pub fn click_direction(column: usize) -> i32 {
     if (LABEL_WIDTH..LABEL_WIDTH + 2).contains(&column) { -1 } else { 1 }
 }
@@ -258,13 +372,13 @@ mod tests {
     #[test]
     fn scoreboard_rows_only_when_relevant() {
         let mut s = Settings::default();
-        assert!(!items(&s).contains(&Item::Field(Field::ScoreboardSource)));
+        assert!(!items(&s, Page::Main).contains(&Item::Field(Field::ScoreboardSource)));
         s.overlay_mode = OverlayMode::Scoreboard;
-        let v = items(&s);
+        let v = items(&s, Page::Main);
         assert!(v.contains(&Item::Field(Field::ScoreboardSource)));
         assert!(!v.contains(&Item::PadButton)); // Auto: no manual rows
         s.scoreboard_source = ScoreboardSource::Manual;
-        let v = items(&s);
+        let v = items(&s, Page::Main);
         assert!(v.contains(&Item::Key(KeySlot::Scoreboard)) && v.contains(&Item::PadButton));
     }
 
@@ -291,13 +405,31 @@ mod tests {
 
     #[test]
     fn navigation_skips_notes_and_wraps() {
-        let v = items(&Settings::default());
+        let v = items(&Settings::default(), Page::Main);
         // row 0 is the title, row 1 the first field
         assert_eq!(next_selectable(&v, 0, 1), 1);
         assert_eq!(next_selectable(&v, 1, 1), 3); // row 2 is a note
         let last = v.iter().rposition(Item::selectable).unwrap();
         assert_eq!(next_selectable(&v, last, 1), 1); // wraps to the top
         assert_eq!(next_selectable(&v, 1, -1), last);
+    }
+
+    #[test]
+    fn controller_rows_and_binds_page() {
+        let mut s = Settings::default();
+        let size = Item::Field(Field::ControllerSize);
+        assert!(!items(&s, Page::Main).contains(&size)); // off: only the choice itself
+        adjust(Field::Controller, &mut s, -1); // wraps around
+        assert_eq!(s.controller, Controller::Ps5);
+        assert!(items(&s, Page::Main).contains(&size));
+
+        let v = items(&s, Page::Binds);
+        assert!(crate::pad::ALL.iter().all(|b| v.contains(&Item::Bind(*b))));
+        let (jump, ctx) = (Item::Bind(PadButton::A), Context::default());
+        assert_eq!(row(&jump, &s, &ctx).0.replace(' ', ""), "Cross<Jump>");
+        change(&jump, &mut s, 1);
+        assert_eq!(row(&jump, &s, &ctx).0.replace(' ', ""), "Cross<Boost>");
+        assert_eq!(row(&jump, &s, &ctx).0.find('<'), Some(LABEL_WIDTH));
     }
 
     #[test]

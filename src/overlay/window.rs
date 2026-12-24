@@ -10,7 +10,7 @@ use windows::Win32::Graphics::Gdi::{
     AC_SRC_ALPHA, AC_SRC_OVER, ANTIALIASED_QUALITY, BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BLENDFUNCTION,
     CLIP_DEFAULT_PRECIS, CreateCompatibleDC, CreateDIBSection, CreateFontW, DEFAULT_CHARSET, DIB_RGB_COLORS,
     DeleteDC, DeleteObject, FF_MODERN, FIXED_PITCH, FW_BOLD, GdiFlush, GetDC, GetTextExtentPoint32W,
-    GetTextMetricsW, HFONT, OUT_DEFAULT_PRECIS, ReleaseDC, SelectObject, SetBkMode, SetTextColor, TEXTMETRICW,
+    GetTextMetricsW, HDC, HFONT, OUT_DEFAULT_PRECIS, ReleaseDC, SelectObject, SetBkMode, SetTextColor, TEXTMETRICW,
     TRANSPARENT, TextOutW,
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
@@ -328,6 +328,32 @@ impl OverlayWindow {
         (r.left, r.top)
     }
 
+    /// Show the bitmap selected into `dc` (premultiplied BGRA, w x h) as the window's
+    /// content, with the given overall alpha. The window takes this size and stays in place.
+    pub fn present(&self, dc: HDC, w: i32, h: i32, alpha: u8) -> Result<()> {
+        let size = SIZE { cx: w, cy: h };
+        let src = POINT { x: 0, y: 0 };
+        let blend = BLENDFUNCTION {
+            BlendOp: AC_SRC_OVER as u8,
+            BlendFlags: 0,
+            SourceConstantAlpha: alpha,
+            AlphaFormat: AC_SRC_ALPHA as u8,
+        };
+        // SAFETY: valid window and DC; the structs are local. pptDst = None keeps the position.
+        unsafe {
+            UpdateLayeredWindow(self.hwnd, None, None, Some(&size), dc, Some(&src), COLORREF(0), Some(&blend), ULW_ALPHA)
+        }
+        .context("UpdateLayeredWindow")
+    }
+
+    pub fn hwnd(&self) -> HWND {
+        self.hwnd
+    }
+
+    pub fn dpi(&self) -> u32 {
+        self.dpi
+    }
+
     /// Draw the lines and show them with the given overall alpha (0 = hidden).
     /// `highlight`: a line drawn with a selection bar (menu).
     pub fn render(
@@ -407,24 +433,15 @@ impl OverlayWindow {
             let layout = Layout { width: w as usize, height: h as usize, pad: pad as usize, line_h: line_h as usize };
             pixels.copy_from_slice(&render::compose(&mask, &layout, &colors, backdrop, frame, highlight));
 
-            // 3) hand the pixels to Windows; pptDst = None keeps the window position
-            let size = SIZE { cx: w, cy: h };
-            let src = POINT { x: 0, y: 0 };
-            let blend = BLENDFUNCTION {
-                BlendOp: AC_SRC_OVER as u8,
-                BlendFlags: 0,
-                SourceConstantAlpha: alpha,
-                AlphaFormat: AC_SRC_ALPHA as u8,
-            };
-            let result =
-                UpdateLayeredWindow(self.hwnd, screen, None, Some(&size), mem, Some(&src), COLORREF(0), Some(&blend), ULW_ALPHA);
+            // 3) hand the pixels to Windows
+            let result = self.present(mem, w, h, alpha);
 
             SelectObject(mem, old_bmp);
             SelectObject(mem, old_font);
             let _ = DeleteObject(dib);
             let _ = DeleteDC(mem);
             ReleaseDC(None, screen);
-            result.context("UpdateLayeredWindow")?;
+            result?;
             Ok(Metrics { pad, line_h, char_w: tm.tmAveCharWidth })
         }
     }

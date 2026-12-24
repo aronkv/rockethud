@@ -6,10 +6,13 @@
 //!   4. follows the foreground (only inside Rocket League), decides visibility and
 //!      redraws the overlay and the menu when something visible changed.
 
+mod canvas;
 mod commands;
+mod controller;
 mod foreground;
 mod menu;
 mod render;
+mod skins;
 mod tray;
 mod visibility;
 mod window;
@@ -23,17 +26,18 @@ use windows::Win32::Foundation::{POINT, RECT};
 use windows::Win32::UI::HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext};
 use windows::Win32::UI::WindowsAndMessaging::{
     DispatchMessageW, GetCursorPos, GetSystemMetrics, MSG, MWMO_INPUTAVAILABLE, MsgWaitForMultipleObjectsEx, PM_REMOVE, PeekMessageW, QS_ALLINPUT, SM_CXSCREEN, SM_CXVIRTUALSCREEN, SM_CYSCREEN,
-    SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, TranslateMessage, WM_HOTKEY, WM_QUIT,
+    SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, TranslateMessage, WM_HOTKEY, WM_INPUT, WM_QUIT,
 };
 
 use crate::app::{App, AppEvent, LineKind, QUIT_REQUESTED, StopReason, Tone};
-use crate::config::{self, DEFAULT_OVERLAY_POS, KeySlot, OverlayMode, ScoreboardSource, Settings};
+use crate::config::{self, Controller, DEFAULT_OVERLAY_POS, KeySlot, OverlayMode, ScoreboardSource, Settings};
 use crate::pad::{PadButton, PadWatch};
 use crate::rl_config::{self, ScoreboardBinding};
-use crate::{keys, log};
+use crate::{binds, keys, log};
 use commands::{MouseKind, UiCmd};
+use controller::ControllerOverlay;
 use foreground::ForegroundWatch;
-use menu::{Action, Item};
+use menu::{Action, Item, Page};
 use render::{Rgb, tone_rgb};
 use tray::Tray;
 use visibility::{Inputs, Visibility};
@@ -41,6 +45,8 @@ use window::{Kind, Metrics, OverlayWindow, centred_in, clamp_into, set_drag_boun
 
 const SAVE_DELAY: Duration = Duration::from_secs(1);
 const MENU_FONT_PT: u32 = 12;
+/// Space between the controller and the corner of the game, before it is moved.
+const CONTROLLER_MARGIN: i32 = 20;
 
 // Hotkey ids. The four user hotkeys, then the menu's navigation keys (only while
 // the menu is open; RegisterHotKey, so no keyboard hook is needed).
@@ -95,6 +101,7 @@ type MenuFrame = (Vec<(String, Rgb)>, Option<usize>);
 
 struct MenuState {
     win: OverlayWindow,
+    page: Page,
     /// The selected row (kept by identity, so it survives rows appearing/disappearing).
     selected: Item,
     capture: Option<Capture>,
@@ -119,6 +126,13 @@ struct Gui<'a> {
     menu: Option<MenuState>,
     user_hidden: bool,
     moving: bool,
+    /// The controller overlay, while one is chosen in the settings.
+    controller: Option<ControllerOverlay>,
+    controller_visible: bool,
+    /// Where the controller was when move mode started.
+    controller_start: (i32, i32),
+    /// When everything but the controller is looked at again.
+    next_pass: Instant,
     visibility: Visibility,
     foreground: ForegroundWatch,
     game_in_front: bool,
@@ -144,8 +158,8 @@ fn cursor_pos() -> POINT {
     p
 }
 
-/// Keep a saved position only if it is on a screen (a monitor may have been removed).
-fn on_screen_or_default(x: i32, y: i32) -> (i32, i32) {
+/// Is a saved position on a screen? (A monitor may have been removed.)
+fn on_screen(x: i32, y: i32) -> bool {
     // SAFETY: plain metric queries.
     let (vx, vy, vw, vh) = unsafe {
         (
@@ -155,9 +169,12 @@ fn on_screen_or_default(x: i32, y: i32) -> (i32, i32) {
             GetSystemMetrics(SM_CYVIRTUALSCREEN),
         )
     };
-    let ok = x >= vx && x <= vx + vw - 80 && y >= vy && y <= vy + vh - 50;
-    log::debug(&format!("overlay position {x},{y}, virtual screen {vx},{vy} {vw}x{vh}, on screen: {ok}"));
-    if ok { (x, y) } else { DEFAULT_OVERLAY_POS }
+    x >= vx && x <= vx + vw - 80 && y >= vy && y <= vy + vh - 50
+}
+
+fn main_screen() -> RECT {
+    // SAFETY: plain metric queries.
+    unsafe { RECT { left: 0, top: 0, right: GetSystemMetrics(SM_CXSCREEN), bottom: GetSystemMetrics(SM_CYSCREEN) } }
 }
 
 /// Run overlay mode until quit. An Err before the loop starts means the overlay could
@@ -169,7 +186,9 @@ pub fn run(app: &mut App, events: &Receiver<AppEvent>, settings: Settings, file:
     let dpi = unsafe { SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
     log::debug(&format!("SetProcessDpiAwarenessContext(per-monitor v2): {dpi:?}"));
 
-    let (x, y) = on_screen_or_default(settings.overlay_x, settings.overlay_y);
+    let saved = (settings.overlay_x, settings.overlay_y);
+    let (x, y) = if on_screen(saved.0, saved.1) { saved } else { DEFAULT_OVERLAY_POS };
+    log::debug(&format!("overlay position: saved {saved:?}, used {:?}", (x, y)));
     let win = OverlayWindow::create(Kind::Overlay, x, y, settings.overlay_font_size)?;
     let tray = match Tray::create() {
         Ok(t) => Some(t),
@@ -188,6 +207,10 @@ pub fn run(app: &mut App, events: &Receiver<AppEvent>, settings: Settings, file:
         menu: None,
         user_hidden: false,
         moving: false,
+        controller: None,
+        controller_visible: false,
+        controller_start: (0, 0),
+        next_pass: Instant::now(),
         visibility: Visibility::default(),
         foreground: ForegroundWatch::new(),
         game_in_front: false,
@@ -215,6 +238,12 @@ pub fn run(app: &mut App, events: &Receiver<AppEvent>, settings: Settings, file:
         if gui.pump_messages() {
             break;
         }
+        // Between two passes only the controller is drawn, many times per second.
+        gui.update_controller();
+        if Instant::now() < gui.next_pass {
+            wait_for_message(gui.wait_time());
+            continue;
+        }
         gui.handle_commands();
         while let Ok(ev) = events.try_recv() {
             gui.app.handle(ev);
@@ -229,18 +258,21 @@ pub fn run(app: &mut App, events: &Receiver<AppEvent>, settings: Settings, file:
         gui.redraw();
         gui.redraw_menu();
         // Re-pin on top only while visible: an invisible overlay has no business above other apps.
-        let visible = gui.drawn.as_ref().is_some_and(|d| d.alpha > 0);
+        let visible = gui.controller_visible || gui.drawn.as_ref().is_some_and(|d| d.alpha > 0);
         if visible && gui.last_on_top.elapsed() >= Duration::from_secs(2) {
             gui.win.keep_on_top();
+            if let Some(c) = &gui.controller {
+                c.win.keep_on_top();
+            }
             if let Some(m) = &gui.menu {
-                m.win.keep_on_top(); // the menu stays above the overlay
+                m.win.keep_on_top(); // the menu stays above the overlays
             }
             gui.last_on_top = Instant::now();
         }
         if gui.save_due.is_some_and(|t| Instant::now() >= t) {
             gui.save();
         }
-        wait_for_message(gui.poll_interval());
+        gui.next_pass = Instant::now() + gui.poll_interval();
     }
     gui.menu = None;
     if gui.save_due.is_some() {
@@ -264,6 +296,14 @@ impl Gui<'_> {
         Duration::from_millis(ms)
     }
 
+    /// Until the next pass, or the next picture of the controller.
+    fn wait_time(&self) -> Duration {
+        let pass = self.next_pass.saturating_duration_since(Instant::now());
+        // Rounded up to a whole millisecond, otherwise the last bit would be a busy loop.
+        let pass = pass + Duration::from_micros(999);
+        if self.controller_visible { pass.min(controller::FRAME) } else { pass }
+    }
+
     /// Returns true when the program should end (WM_QUIT).
     fn pump_messages(&mut self) -> bool {
         let mut msg = MSG::default();
@@ -271,6 +311,11 @@ impl Gui<'_> {
         while unsafe { PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE) }.as_bool() {
             if msg.message == WM_QUIT {
                 return true;
+            }
+            if msg.message == WM_INPUT {
+                self.pad.on_raw_input(msg.lParam); // a PlayStation controller, very often
+            } else {
+                self.next_pass = Instant::now(); // react at once
             }
             if msg.message == WM_HOTKEY {
                 self.on_hotkey(msg.wParam.0 as i32);
@@ -310,11 +355,12 @@ impl Gui<'_> {
                     self.open_menu();
                 }
             }
+            ID_ESC if self.menu.as_ref().is_some_and(|m| m.page == Page::Binds) => self.show_page(Page::Main),
             ID_ESC => self.close_menu(),
             ID_UP | ID_DOWN => self.move_selection(if id == ID_UP { -1 } else { 1 }),
             ID_LEFT | ID_RIGHT => {
-                if let Some(Item::Field(f)) = self.menu.as_ref().map(|m| m.selected.clone()) {
-                    self.edit(|s| menu::adjust(f, s, if id == ID_LEFT { -1 } else { 1 }));
+                if let Some(item) = self.menu.as_ref().map(|m| m.selected.clone()) {
+                    self.edit(|s| menu::change(&item, s, if id == ID_LEFT { -1 } else { 1 }));
                 }
             }
             ID_ENTER => {
@@ -337,12 +383,24 @@ impl Gui<'_> {
     fn toggle_move_mode(&mut self) {
         self.moving = !self.moving;
         self.win.set_move_mode(self.moving);
-        if !self.moving {
+        let controller = self.controller.as_ref().map(|c| {
+            c.win.set_move_mode(self.moving);
+            c.win.position()
+        });
+        if self.moving {
+            self.controller_start = controller.unwrap_or_default();
+        } else {
             // Locked: remember the position in config.toml.
             let (x, y) = self.win.position();
+            // Not dragged: it stays in its corner, also when the size or the game window changes.
+            let controller = controller.filter(|pos| *pos != self.controller_start);
             self.edit(|s| {
                 s.overlay_x = x;
                 s.overlay_y = y;
+                if let Some((x, y)) = controller {
+                    s.controller_x = Some(x);
+                    s.controller_y = Some(y);
+                }
             });
             self.save();
         }
@@ -451,6 +509,7 @@ impl Gui<'_> {
                 log::debug("menu opened");
                 self.menu = Some(MenuState {
                     win,
+                    page: Page::Main,
                     selected: Item::Field(menu::Field::Visibility),
                     capture: None,
                     message: None,
@@ -482,9 +541,21 @@ impl Gui<'_> {
         }
     }
 
-    fn move_selection(&mut self, dir: i32) {
-        let items = menu::items(&self.settings);
+    fn show_page(&mut self, page: Page) {
         if let Some(m) = &mut self.menu {
+            m.page = page;
+            m.message = None;
+            // From the binds page back to the row that opened it.
+            m.selected = match page {
+                Page::Main => Item::Action(Action::OpenBinds),
+                Page::Binds => Item::Bind(PadButton::RT),
+            };
+        }
+    }
+
+    fn move_selection(&mut self, dir: i32) {
+        if let Some(m) = &mut self.menu {
+            let items = menu::items(&self.settings, m.page);
             let from = items.iter().position(|i| *i == m.selected).unwrap_or(0);
             m.selected = items[menu::next_selectable(&items, from, dir)].clone();
         }
@@ -493,7 +564,7 @@ impl Gui<'_> {
     /// Enter / click on a row. `dir` matters only for fields (click on "<" = back).
     fn activate(&mut self, item: Item, dir: i32) {
         match item {
-            Item::Field(f) => self.edit(|s| menu::adjust(f, s, dir)),
+            Item::Field(_) | Item::Bind(_) => self.edit(|s| menu::change(&item, s, dir)),
             Item::Key(slot) => self.start_capture(Capture::Key { slot, held_before: foreground::keys_down() }),
             Item::PadButton => {
                 let held_before = self.pad.buttons_down();
@@ -510,8 +581,16 @@ impl Gui<'_> {
                 self.edit(|s| {
                     s.overlay_x = x;
                     s.overlay_y = y;
+                    s.controller_x = None;
+                    s.controller_y = None;
                 });
-                self.set_message("Overlay moved back to the top-left corner.", false);
+                self.set_message("Moved back: ping top left, controller bottom left.", false);
+            }
+            Item::Action(Action::OpenBinds) => self.show_page(Page::Binds),
+            Item::Action(Action::Back) => self.show_page(Page::Main),
+            Item::Action(Action::ResetBinds) => {
+                self.edit(|s| s.controller_binds = binds::defaults());
+                self.set_message("Reset to the default bindings.", false);
             }
             Item::Action(Action::Close) => self.close_menu(),
             _ => {}
@@ -523,7 +602,7 @@ impl Gui<'_> {
         if m.capture.is_some() {
             return;
         }
-        let items = menu::items(&self.settings);
+        let items = menu::items(&self.settings, m.page);
         let row = (y - m.metrics.pad).checked_div(m.metrics.line_h).unwrap_or(-1);
         let hit = usize::try_from(row).ok().and_then(|r| items.get(r)).filter(|i| i.selectable()).cloned();
         let column = usize::try_from((x - m.metrics.pad).checked_div(m.metrics.char_w).unwrap_or(0)).unwrap_or(0);
@@ -550,14 +629,13 @@ impl Gui<'_> {
                 }
             }
             MouseKind::Right => {
-                if let Some(Item::Field(f)) = hit {
-                    self.edit(|s| menu::adjust(f, s, -1));
+                if let Some(item) = hit {
+                    self.edit(|s| menu::change(&item, s, -1));
                 }
             }
             MouseKind::Wheel(delta) => {
-                if let Item::Field(f) = m.selected {
-                    self.edit(|s| menu::adjust(f, s, if delta > 0 { 1 } else { -1 }));
-                }
+                let item = m.selected.clone();
+                self.edit(|s| menu::change(&item, s, if delta > 0 { 1 } else { -1 }));
             }
         }
     }
@@ -632,6 +710,9 @@ impl Gui<'_> {
             log::debug(&format!("overlay font size -> {}", self.settings.overlay_font_size));
         }
         self.force_redraw = true;
+        if let Some(c) = &mut self.controller {
+            c.invalidate();
+        }
         self.save_due = Some(Instant::now() + SAVE_DELAY);
     }
 
@@ -674,6 +755,64 @@ impl Gui<'_> {
                 log::debug(&format!("overlay moved inside the game window: {},{} -> {x},{y}", r.left, r.top));
                 self.win.move_to(x, y);
             }
+        }
+    }
+
+    /// Create / remove the controller window, decide its visibility and place it.
+    fn follow_controller(&mut self) {
+        let s = &self.settings;
+        let on = s.controller != Controller::Off;
+        // PlayStation pads can also be the scoreboard button.
+        self.pad.watch_sony(self.win.hwnd(), on || s.overlay_mode == OverlayMode::Scoreboard);
+        let allowed_here = self.game_in_front || !s.only_in_rocket_league;
+        let wanted_now = !self.user_hidden || self.moving || self.menu.is_some();
+        self.controller_visible = on && allowed_here && wanted_now;
+        if !on {
+            self.controller = None;
+            return;
+        }
+        if self.controller.is_none() {
+            // Only when it is needed: before that it costs nothing.
+            if !self.controller_visible {
+                return;
+            }
+            match ControllerOverlay::create() {
+                Ok(c) => {
+                    c.win.set_move_mode(self.moving);
+                    self.controller = Some(c);
+                    self.update_controller(); // gives the window its size
+                }
+                Err(e) => {
+                    log::debug(&format!("controller overlay failed: {e:#}"));
+                    self.notify(&format!("The controller overlay could not be shown: {e:#}"));
+                    self.settings.controller = Controller::Off; // for this run only
+                    return;
+                }
+            }
+        }
+        let (Some(c), false) = (&mut self.controller, self.moving) else { return };
+        let s = &self.settings;
+        let r = c.win.rect();
+        let bounds = if s.only_in_rocket_league { self.foreground.game_rect() } else { None };
+        let area = bounds.unwrap_or_else(main_screen);
+        let saved = s.controller_x.zip(s.controller_y).filter(|p| on_screen(p.0, p.1));
+        let (x, y) = saved.unwrap_or((area.left + CONTROLLER_MARGIN, area.bottom - CONTROLLER_MARGIN - (r.bottom - r.top)));
+        let target = RECT { left: x, top: y, right: x + r.right - r.left, bottom: y + r.bottom - r.top };
+        let (x, y) = bounds.map_or((x, y), |b| clamp_into(&target, &b));
+        // While hidden the game window is unknown, so leave it where it was.
+        if self.controller_visible && (x, y) != (r.left, r.top) {
+            log::debug(&format!("controller placed at {x},{y}"));
+            c.win.move_to(x, y);
+        }
+        c.show();
+    }
+
+    /// Read the controller and draw it if something changed.
+    fn update_controller(&mut self) {
+        let Some(c) = &mut self.controller else { return };
+        let state = if self.controller_visible { self.pad.current().unwrap_or_default() } else { Default::default() };
+        if let Err(e) = c.update(&self.settings, &state, self.controller_visible, self.moving) {
+            log::debug(&format!("controller render failed: {e:#}"));
         }
     }
 
@@ -720,6 +859,7 @@ impl Gui<'_> {
     fn redraw(&mut self) {
         self.game_in_front = self.foreground.game_in_front();
         self.follow_foreground();
+        self.follow_controller();
         let game_in_front = self.game_in_front;
         // The scoreboard binding is only looked at in scoreboard mode, while the game is in front.
         let scoreboard_down =
@@ -751,7 +891,8 @@ impl Gui<'_> {
             .map(|(_, text, tone)| (text, tone_rgb(tone)))
             .collect();
         if self.moving {
-            lines.push((format!("MOVE MODE: drag me, then press {} again", s.key_move), tone_rgb(Tone::DarkYellow)));
+            let what = if self.controller.is_some() { "drag me or the controller" } else { "drag me" };
+            lines.push((format!("MOVE MODE: {what}, then press {} again", s.key_move), tone_rgb(Tone::DarkYellow)));
         }
         let alpha = if visible && !lines.is_empty() { (s.overlay_opacity * 255.0).round() as u8 } else { 0 };
         let now = Drawn { lines, alpha, backdrop: s.overlay_backdrop || self.moving, moving: self.moving };
@@ -777,11 +918,11 @@ impl Gui<'_> {
     /// Menu: rows from the settings; redraw when they or the selection changed.
     fn redraw_menu(&mut self) {
         let auto = self.auto_binding_text();
-        let items = menu::items(&self.settings);
         let in_front = self.game_in_front || !self.settings.only_in_rocket_league;
         let game_rect = self.foreground.game_rect();
         let s = &self.settings;
         let Some(m) = &mut self.menu else { return };
+        let items = menu::items(s, m.page);
 
         // Keep the selection on a row that exists (rows come and go with the settings).
         if !items.contains(&m.selected) {
@@ -819,10 +960,7 @@ impl Gui<'_> {
         }
         // Keep it in the middle of the game window (or the main screen). Checked every
         // pass, because the menu's size changes with its rows and the game window can move.
-        // SAFETY: plain metric queries.
-        let area = game_rect.unwrap_or_else(|| unsafe {
-            RECT { left: 0, top: 0, right: GetSystemMetrics(SM_CXSCREEN), bottom: GetSystemMetrics(SM_CYSCREEN) }
-        });
+        let area = game_rect.unwrap_or_else(main_screen);
         let r = m.win.rect();
         let (x, y) = centred_in(&r, &area);
         if (x, y) != (r.left, r.top) {
@@ -848,7 +986,7 @@ mod tests {
         // SAFETY: as in run().
         let _ = unsafe { SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
         let s = Settings { overlay_mode: OverlayMode::Scoreboard, ..Settings::default() };
-        let items = menu::items(&s);
+        let items = menu::items(&s, Page::Main);
         let ctx = menu::Context { auto_binding: Some("Tab / LB".into()), capturing: None };
         let mut lines: Vec<(String, Rgb)> = items
             .iter()
@@ -866,6 +1004,87 @@ mod tests {
         let path = std::env::temp_dir().join("rocketping-menu-rect.txt");
         std::fs::write(path, format!("{},{},{},{}", r.left, r.top, r.right - r.left, r.bottom - r.top)).unwrap();
         std::thread::sleep(Duration::from_secs(4));
+    }
+
+    /// Runs the real loop for a few seconds and presses the hotkeys by itself: menu, next
+    /// controller, binds page, move mode, quit. Needs no game and leaves the real settings
+    /// alone. `cargo test overlay_walk_through -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn overlay_walk_through() {
+        use windows::Win32::Foundation::{LPARAM, WPARAM};
+        use windows::Win32::System::Threading::GetCurrentThreadId;
+        use windows::Win32::UI::WindowsAndMessaging::PostThreadMessageW;
+
+        let dir = std::env::temp_dir().join("rocketping-walk-through");
+        // SAFETY: only this test runs (it is ignored by default) and no thread reads it yet.
+        unsafe { std::env::set_var("APPDATA", &dir) };
+        let _ = std::fs::remove_file(config::config_path().unwrap());
+        let s = Settings { only_in_rocket_league: false, controller: Controller::Xbox, ..Settings::default() };
+
+        // SAFETY: plain query.
+        let ui_thread = unsafe { GetCurrentThreadId() };
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(1500));
+            let up_from_first_row = [ID_UP; 3]; // Close, reset position, reset hotkeys
+            let hotkeys = [ID_UP; 4];
+            let steps = [ID_MENU]
+                .into_iter()
+                .chain(up_from_first_row)
+                .chain(hotkeys)
+                .chain([ID_UP, ID_ENTER]) // "Controller binds..."
+                .chain([ID_DOWN, ID_DOWN, ID_RIGHT, ID_ESC]) // button A: Jump -> Boost
+                .chain([ID_UP, ID_UP, ID_UP, ID_UP, ID_RIGHT]) // Xbox -> PS4
+                .chain([ID_ESC, ID_MOVE, ID_MOVE, ID_QUIT]);
+            for id in steps {
+                // SAFETY: posts a message to the thread that runs the loop.
+                unsafe { PostThreadMessageW(ui_thread, WM_HOTKEY, WPARAM(id as usize), LPARAM(0)) }.unwrap();
+                std::thread::sleep(Duration::from_millis(120));
+            }
+        });
+
+        let (ping_tx, _ping_rx) = std::sync::mpsc::channel();
+        let (geo_tx, _geo_rx) = std::sync::mpsc::channel();
+        let (_event_tx, event_rx) = std::sync::mpsc::channel();
+        let mut app = App::new(s.clone(), ping_tx, geo_tx);
+        run(&mut app, &event_rx, s.clone(), s).unwrap();
+
+        let (saved, notes) = config::load();
+        assert!(notes.is_empty(), "{notes:?}");
+        assert_eq!(saved.controller, Controller::Ps4);
+        assert_eq!(binds::text(&saved.controller_binds, PadButton::A), "Boost");
+        assert_eq!(saved.controller_x, None); // move mode without dragging
+    }
+
+    /// Visual check of the controller overlay with the connected controller (6 s):
+    /// `cargo test show_controller -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn show_controller() {
+        // SAFETY: as in run().
+        let _ = unsafe { SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
+        let s = Settings { controller: Controller::Xbox, ..Settings::default() };
+        let position = |name: &str| std::env::var(name).ok().and_then(|v| v.parse().ok()).unwrap_or(200);
+        let mut pad = PadWatch::new();
+        let mut c = ControllerOverlay::create().unwrap();
+        c.win.move_to(position("SHOW_X"), position("SHOW_Y"));
+        let start = Instant::now();
+        while start.elapsed() < Duration::from_secs(6) {
+            pad.watch_sony(c.win.hwnd(), true);
+            c.update(&s, &pad.current().unwrap_or_default(), true, false).unwrap();
+            c.show();
+            wait_for_message(controller::FRAME);
+            let mut msg = MSG::default();
+            // SAFETY: as in pump_messages().
+            while unsafe { PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE) }.as_bool() {
+                if msg.message == WM_INPUT {
+                    pad.on_raw_input(msg.lParam);
+                }
+                // SAFETY: as above.
+                unsafe { DispatchMessageW(&msg) };
+            }
+        }
+        println!("last input: {:?}", pad.current());
     }
 
     /// Visual check: shows sample lines for 4 s, then move mode for 3 s.

@@ -10,6 +10,7 @@ use std::path::PathBuf;
 use clap::{Parser, ValueEnum};
 use serde::{Deserialize, Serialize};
 
+use crate::binds::{self, Binds};
 use crate::keys;
 use crate::select::Rules;
 
@@ -30,6 +31,19 @@ pub enum ScoreboardSource {
     Auto,
     /// Use scoreboard_key / scoreboard_button from these settings.
     Manual,
+}
+
+/// Which controller the controller overlay draws.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ValueEnum)]
+#[serde(rename_all = "lowercase")]
+pub enum Controller {
+    /// No controller overlay.
+    Off,
+    Xbox,
+    /// DualShock 4
+    Ps4,
+    /// DualSense
+    Ps5,
 }
 
 /// Everything that is saved in config.toml. `#[serde(default)]` fills missing keys
@@ -80,6 +94,18 @@ pub struct Settings {
     pub key_hide: String,
     pub key_move: String,
     pub key_quit: String,
+    // --- controller overlay ---
+    pub controller: Controller,
+    /// None = bottom-left corner of the game.
+    pub controller_x: Option<i32>,
+    pub controller_y: Option<i32>,
+    /// Size in percent.
+    pub controller_size: u32,
+    pub controller_opacity: f64,
+    /// Show what the held buttons do.
+    pub controller_show_binds: bool,
+    /// Last, because it is a table in the file.
+    pub controller_binds: Binds,
 }
 
 pub const DEFAULT_OVERLAY_POS: (i32, i32) = (20, 20);
@@ -124,6 +150,13 @@ impl Default for Settings {
             key_hide: "F7".into(),
             key_move: "F9".into(),
             key_quit: "F10".into(),
+            controller: Controller::Off,
+            controller_x: None,
+            controller_y: None,
+            controller_size: 100,
+            controller_opacity: 0.9,
+            controller_show_binds: true,
+            controller_binds: binds::defaults(),
         }
     }
 }
@@ -228,6 +261,9 @@ impl Settings {
         self.overlay_font_size = self.overlay_font_size.clamp(6, 48);
         self.overlay_opacity = self.overlay_opacity.clamp(0.1, 1.0);
         self.scoreboard_hide_delay_ms = self.scoreboard_hide_delay_ms.min(5000);
+        self.controller_size = self.controller_size.clamp(50, 250);
+        self.controller_opacity = self.controller_opacity.clamp(0.1, 1.0);
+        binds::sanitize(&mut self.controller_binds);
         if crate::pad::PadButton::from_name(&self.scoreboard_button).is_none() {
             notes.push(format!("unknown controller button '{}'; using LB", self.scoreboard_button));
             self.scoreboard_button = d.scoreboard_button.clone();
@@ -439,6 +475,10 @@ pub struct Cli {
     #[arg(long, value_parser = clap::value_parser!(u64).range(0..=5000))]
     pub scoreboard_hide_delay_ms: Option<u64>,
 
+    /// Also show a controller with the buttons you press.
+    #[arg(long, value_enum)]
+    pub controller: Option<Controller>,
+
     /// Hotkey: open / close the in-game settings menu.
     #[arg(long)]
     pub key_menu: Option<String>,
@@ -505,6 +545,7 @@ impl Cli {
         set(&mut s.scoreboard_key, &self.scoreboard_key);
         set(&mut s.scoreboard_button, &self.scoreboard_button);
         set(&mut s.scoreboard_hide_delay_ms, &self.scoreboard_hide_delay_ms);
+        set(&mut s.controller, &self.controller);
         set(&mut s.key_menu, &self.key_menu);
         set(&mut s.key_hide, &self.key_hide);
         set(&mut s.key_move, &self.key_move);
@@ -526,6 +567,17 @@ mod tests {
         assert_eq!(partial.warn_ms, 40);
         assert_eq!(partial.overlay_mode, OverlayMode::Scoreboard);
         assert_eq!(partial.bad_ms, 100);
+        assert_eq!(partial.controller, Controller::Off); // files from version 0.1
+    }
+
+    #[test]
+    fn controller_settings_in_the_file() {
+        let text = "controller = \"ps5\"\ncontroller_x = -900\ncontroller_y = 40\n\
+                    [controller_binds]\nA = \"Boost\"\nDPadUp = \"Nice shot!\"\n";
+        let s: Settings = toml::from_str(text).unwrap();
+        assert_eq!((s.controller, s.controller_x), (Controller::Ps5, Some(-900)));
+        assert_eq!(binds::text(&s.controller_binds, crate::pad::PadButton::DPadUp), "Nice shot!");
+        assert_eq!(toml::from_str::<Settings>(&toml::to_string_pretty(&s).unwrap()).unwrap(), s);
     }
 
     #[test]

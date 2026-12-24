@@ -40,7 +40,9 @@ features = [
     "Win32_UI_HiDpi",                     # per-monitor DPI awareness
     "Win32_UI_Input_KeyboardAndMouse",    # RegisterHotKey
     "Win32_System_LibraryLoader",         # GetModuleHandleW
-    "Win32_UI_Input_XboxController",      # XInput: read controller buttons (scoreboard)
+    "Win32_UI_Input_XboxController",      # XInput: read controller buttons
+    "Win32_UI_Input",                     # Raw Input: read PlayStation controllers
+    "Win32_Graphics_GdiPlus",             # controller drawing (anti-aliased shapes)
     # release build without a console window
     "Win32_Storage_FileSystem",           # GetFileType (is the output redirected?)
     "Win32_Security",                     # needed by CreateMutexW

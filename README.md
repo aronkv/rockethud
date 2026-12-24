@@ -2,7 +2,7 @@
 
 # RocketPing
 
-Live server location and ping overlay for Rocket League on Windows (unofficial).
+Live server location, ping and controller overlay for Rocket League on Windows (unofficial).
 
 ```
 18.157.48.212:9006   ~830 km
@@ -18,8 +18,11 @@ Frankfurt, Hesse, Germany
   and packet loss.
 - Finds the match server by watching your own network traffic, no setup needed.
 - Can stay visible, or show only while you hold the scoreboard key or button.
+- Optional controller overlay: an Xbox, PS4 or PS5 controller that shows what you press and
+  what it does (Boost, Jump, ...).
 - Light: about 6 MB of memory and almost no CPU. It runs at low priority, so the game
-  always goes first.
+  always goes first. The controller overlay adds a few MB and, while you move the sticks, up
+  to about 6% of one CPU core.
 - In-game settings menu, one exe, nothing to install.
 
 RocketPing is a hobby project. It is not made, approved or supported by Psyonix or Epic
@@ -46,8 +49,8 @@ Rocket League.
 | Key | Does |
 |-----|------|
 | F6  | settings menu (arrow keys, Enter, Esc, or the mouse when the game shows its cursor) |
-| F7  | hide / show the overlay |
-| F9  | move mode: drag the overlay, press F9 again to lock it |
+| F7  | hide / show the overlays |
+| F9  | move mode: drag the overlays, press F9 again to lock them |
 | F10 | quit |
 
 The keys work only while Rocket League is in front and can be changed in the menu. While
@@ -55,8 +58,24 @@ the menu is open, the arrow keys, Enter and Esc go to the menu, not to the game.
 
 **Show overlay: While scoreboard held** shows it only while you hold the scoreboard key or
 button. It starts with the game's default bindings (Tab / LB). If you use others, set
-"Scoreboard binding" to Manual. Xbox-compatible controllers work. PlayStation and Switch
-controllers probably work only through a tool that makes them look like an Xbox controller.
+"Scoreboard binding" to Manual. For the supported controllers see below.
+
+## Controller overlay
+
+![Xbox, PS4 and PS5 controller with pressed buttons](docs/controllers.png)
+
+Press F6 and set **Show controller** to Xbox, PS4 or PS5. This only chooses the drawing: any
+of the supported controllers works with any of the three. Size, opacity and the texts can be
+changed in the same menu.
+
+- **Position:** bottom left at first. Press F9, drag it, press F9 again.
+- **Binds:** the texts start with the game's default bindings. If you changed yours in the
+  game, open **Controller binds...** in the menu and set them there too. The game stores them
+  encrypted, so RocketPing cannot read them. For texts of your own, edit
+  `[controller_binds]` in `%APPDATA%\RocketPing\config.toml` while RocketPing is closed.
+- **Controllers:** Xbox and Xbox-compatible ones, DualShock 4 and DualSense (USB or
+  Bluetooth). PlayStation support follows the known data formats but has not been tested with
+  a real controller yet. Others need a tool that makes them look like an Xbox controller.
 
 ## Easy Anti-Cheat
 

@@ -5,6 +5,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod app;
+mod binds;
 mod capture;
 mod config;
 mod console;
@@ -20,6 +21,7 @@ mod ports;
 mod rl_config;
 mod schedule;
 mod select;
+mod sony;
 mod system;
 mod ui;
 mod verify;
