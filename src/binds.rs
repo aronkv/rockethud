@@ -1,7 +1,8 @@
 //! What each controller button does in Rocket League, for the controller overlay (pure).
 //!
-//! The defaults are the game's own (GamepadBindings in TAInput.ini). Bindings changed in
-//! the game are stored encrypted and not read, so those are set in our menu.
+//! Only driving and camera: scoreboard, chat, menu and the like just light up on the
+//! drawing. The defaults are the game's own (GamepadBindings in TAInput.ini). Bindings
+//! changed in the game are stored encrypted and not read, so those are set in our menu.
 
 use std::collections::BTreeMap;
 
@@ -11,7 +12,7 @@ use crate::pad::PadButton;
 pub type Binds = BTreeMap<PadButton, String>;
 
 /// The choices in the menu; "" = show nothing. config.toml may contain any other text.
-const ACTIONS: [&str; 20] = [
+const ACTIONS: [&str; 13] = [
     "",
     "Drive",
     "Reverse",
@@ -25,13 +26,6 @@ const ACTIONS: [&str; 20] = [
     "Ball cam",
     "Rear view",
     "Free look",
-    "Scoreboard",
-    "Use item",
-    "Quick chat",
-    "Voice chat",
-    "Reset shot",
-    "Menu",
-    "Skip replay",
 ];
 
 /// Longer texts (from a hand-edited file) would not fit.
@@ -45,15 +39,7 @@ pub fn defaults() -> Binds {
         (PadButton::B, "Boost"),
         (PadButton::X, "Powerslide"),
         (PadButton::Y, "Ball cam"),
-        (PadButton::LB, "Scoreboard"),
-        (PadButton::RB, "Reset shot"),
-        (PadButton::LS, "Voice chat"),
         (PadButton::RS, "Rear view"),
-        (PadButton::Start, "Menu"),
-        (PadButton::DPadUp, "Quick chat"),
-        (PadButton::DPadDown, "Quick chat"),
-        (PadButton::DPadLeft, "Quick chat"),
-        (PadButton::DPadRight, "Quick chat"),
     ]
     .into_iter()
     .map(|(b, text)| (b, text.to_string()))

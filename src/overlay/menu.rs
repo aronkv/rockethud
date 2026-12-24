@@ -8,7 +8,7 @@
 use crate::app::Tone;
 use super::skins::button_name;
 use crate::binds;
-use crate::config::{Controller, KeySlot, OverlayMode, ScoreboardSource, Settings};
+use crate::config::{BodyColor, Controller, KeySlot, OverlayMode, ScoreboardSource, Settings};
 use crate::pad::PadButton;
 
 /// Width of the label column, in characters.
@@ -39,6 +39,9 @@ pub enum Field {
     WarnMs,
     BadMs,
     Controller,
+    ControllerColor,
+    /// Custom colour: 0 = red, 1 = green, 2 = blue.
+    ControllerRgb(usize),
     ControllerSize,
     ControllerOpacity,
     ControllerShowBinds,
@@ -161,6 +164,10 @@ fn main_items(s: &Settings) -> Vec<Item> {
     v.push(Item::Section("CONTROLLER"));
     v.push(Item::Field(Field::Controller));
     if s.controller != Controller::Off {
+        v.push(Item::Field(Field::ControllerColor));
+        if s.controller_color == BodyColor::Custom {
+            v.extend((0..3).map(|i| Item::Field(Field::ControllerRgb(i))));
+        }
         v.push(Item::Field(Field::ControllerSize));
         v.push(Item::Field(Field::ControllerOpacity));
         v.push(Item::Field(Field::ControllerShowBinds));
@@ -200,6 +207,10 @@ pub fn field_label(f: Field) -> &'static str {
         Field::WarnMs => "Yellow from",
         Field::BadMs => "Red from",
         Field::Controller => "Show controller",
+        Field::ControllerColor => "Controller color",
+        Field::ControllerRgb(0) => "  Red",
+        Field::ControllerRgb(1) => "  Green",
+        Field::ControllerRgb(_) => "  Blue",
         Field::ControllerSize => "Controller size",
         Field::ControllerOpacity => "Controller opacity",
         Field::ControllerShowBinds => "Show binds",
@@ -235,6 +246,15 @@ pub fn field_value(f: Field, s: &Settings, ctx: &Context) -> String {
             Controller::Ps5 => "PS5",
         }
         .into(),
+        Field::ControllerColor => match s.controller_color {
+            BodyColor::Default => "Default".into(),
+            BodyColor::Custom => {
+                let [r, g, b] = s.controller_custom_color;
+                format!("Custom #{r:02X}{g:02X}{b:02X}")
+            }
+            color => format!("{color:?}"),
+        },
+        Field::ControllerRgb(i) => s.controller_custom_color[i].to_string(),
         Field::ControllerSize => format!("{}%", s.controller_size),
         Field::ControllerOpacity => format!("{}%", (s.controller_opacity * 100.0).round()),
         Field::ControllerShowBinds => on_off(s.controller_show_binds),
@@ -285,6 +305,16 @@ pub fn adjust(f: Field, s: &mut Settings, dir: i32) {
             const ORDER: [Controller; 4] = [Controller::Off, Controller::Xbox, Controller::Ps4, Controller::Ps5];
             let i = ORDER.iter().position(|c| *c == s.controller).unwrap_or(0) as i32;
             s.controller = ORDER[(i + dir).rem_euclid(ORDER.len() as i32) as usize];
+        }
+        Field::ControllerColor => {
+            use BodyColor::*;
+            const ORDER: [BodyColor; 11] = [Default, White, Black, Red, Orange, Yellow, Green, Blue, Purple, Pink, Custom];
+            let i = ORDER.iter().position(|c| *c == s.controller_color).unwrap_or(0) as i32;
+            s.controller_color = ORDER[(i + dir).rem_euclid(ORDER.len() as i32) as usize];
+        }
+        Field::ControllerRgb(i) => {
+            let v = &mut s.controller_custom_color[i];
+            *v = step(i64::from(*v), 5, 0, 255) as u8;
         }
         Field::ControllerSize => s.controller_size = step(i64::from(s.controller_size), 10, 50, 250) as u32,
         Field::ControllerOpacity => {
@@ -430,6 +460,22 @@ mod tests {
         change(&jump, &mut s, 1);
         assert_eq!(row(&jump, &s, &ctx).0.replace(' ', ""), "Cross<Boost>");
         assert_eq!(row(&jump, &s, &ctx).0.find('<'), Some(LABEL_WIDTH));
+    }
+
+    #[test]
+    fn controller_colors() {
+        let mut s = Settings { controller: Controller::Xbox, ..Settings::default() };
+        let red = Item::Field(Field::ControllerRgb(0));
+        assert_eq!(s.controller_rgb(), None);
+        assert!(!items(&s, Page::Main).contains(&red));
+        adjust(Field::ControllerColor, &mut s, -1); // wraps around to the last one
+        assert_eq!(s.controller_color, BodyColor::Custom);
+        assert!(items(&s, Page::Main).contains(&red)); // the three sliders appear
+        s.controller_custom_color = [2, 0, 253];
+        change(&red, &mut s, -1);
+        adjust(Field::ControllerRgb(2), &mut s, 1);
+        assert_eq!(s.controller_rgb(), Some([0, 0, 255])); // stays in range
+        assert_eq!(field_value(Field::ControllerColor, &s, &Context::default()), "Custom #0000FF");
     }
 
     #[test]

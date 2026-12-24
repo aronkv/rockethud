@@ -46,6 +46,25 @@ pub enum Controller {
     Ps5,
 }
 
+/// Colour of the drawn controller's body.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum BodyColor {
+    /// The usual one: black Xbox and PS4, white PS5.
+    Default,
+    White,
+    Black,
+    Red,
+    Orange,
+    Yellow,
+    Green,
+    Blue,
+    Purple,
+    Pink,
+    /// `controller_custom_color`
+    Custom,
+}
+
 /// Everything that is saved in config.toml. `#[serde(default)]` fills missing keys
 /// with the defaults, so old or hand-edited files keep working.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -96,6 +115,9 @@ pub struct Settings {
     pub key_quit: String,
     // --- controller overlay ---
     pub controller: Controller,
+    pub controller_color: BodyColor,
+    /// Red, green, blue (0-255), used with the colour "custom".
+    pub controller_custom_color: [u8; 3],
     /// None = bottom-left corner of the game.
     pub controller_x: Option<i32>,
     pub controller_y: Option<i32>,
@@ -151,6 +173,8 @@ impl Default for Settings {
             key_move: "F9".into(),
             key_quit: "F10".into(),
             controller: Controller::Off,
+            controller_color: BodyColor::Default,
+            controller_custom_color: [0, 170, 200],
             controller_x: None,
             controller_y: None,
             controller_size: 100,
@@ -196,6 +220,23 @@ impl Settings {
             min_rate_ratio: self.min_rate_ratio,
             switch_ratio: self.switch_ratio,
         }
+    }
+
+    /// The chosen body colour of the controller; None = its usual one.
+    pub fn controller_rgb(&self) -> Option<[u8; 3]> {
+        Some(match self.controller_color {
+            BodyColor::Default => return None,
+            BodyColor::White => [236, 238, 241],
+            BodyColor::Black => [36, 38, 42],
+            BodyColor::Red => [196, 36, 48],
+            BodyColor::Orange => [232, 112, 32],
+            BodyColor::Yellow => [236, 190, 44],
+            BodyColor::Green => [42, 150, 84],
+            BodyColor::Blue => [36, 98, 206],
+            BodyColor::Purple => [118, 66, 190],
+            BodyColor::Pink => [232, 118, 170],
+            BodyColor::Custom => self.controller_custom_color,
+        })
     }
 
     pub fn key(&self, slot: KeySlot) -> &str {
@@ -572,10 +613,11 @@ mod tests {
 
     #[test]
     fn controller_settings_in_the_file() {
-        let text = "controller = \"ps5\"\ncontroller_x = -900\ncontroller_y = 40\n\
+        let text = "controller = \"ps5\"\ncontroller_color = \"custom\"\ncontroller_custom_color = [1, 2, 255]\ncontroller_x = -900\ncontroller_y = 40\n\
                     [controller_binds]\nA = \"Boost\"\nDPadUp = \"Nice shot!\"\n";
         let s: Settings = toml::from_str(text).unwrap();
         assert_eq!((s.controller, s.controller_x), (Controller::Ps5, Some(-900)));
+        assert_eq!(s.controller_rgb(), Some([1, 2, 255]));
         assert_eq!(binds::text(&s.controller_binds, crate::pad::PadButton::DPadUp), "Nice shot!");
         assert_eq!(toml::from_str::<Settings>(&toml::to_string_pretty(&s).unwrap()).unwrap(), s);
     }

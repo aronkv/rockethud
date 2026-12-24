@@ -66,10 +66,12 @@ button. It starts with the game's default bindings (Tab / LB). If you use others
 
 Press F6 and set **Show controller** to Xbox, PS4 or PS5. This only chooses the drawing: any
 of the supported controllers works with any of the three. Size, opacity and the texts can be
-changed in the same menu.
+changed in the same menu, and so can the color: ready-made ones (white, black, red, ...) or
+**Custom**, mixed from red, green and blue.
 
 - **Position:** bottom left at first. Press F9, drag it, press F9 again.
-- **Binds:** the texts start with the game's default bindings. If you changed yours in the
+- **Binds:** there are texts for driving and the camera; other buttons (scoreboard, chat, ...)
+  only light up. They start with the game's default bindings. If you changed yours in the
   game, open **Controller binds...** in the menu and set them there too. The game stores them
   encrypted, so RocketPing cannot read them. For texts of your own, edit
   `[controller_binds]` in `%APPDATA%\RocketPing\config.toml` while RocketPing is closed.

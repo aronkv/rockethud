@@ -18,8 +18,8 @@ pub const FRAME: Duration = Duration::from_millis(8);
 /// Pixels per design unit at 100% size and 96 DPI: the controller is about 300 pixels wide.
 const SCALE: f32 = 0.75;
 
-/// What the bitmap was made for: controller, size in percent, DPI.
-type Format = (Controller, u32, u32);
+/// What the bitmap was made for: controller, body colour, size in percent, DPI.
+type Format = (Controller, Option<[u8; 3]>, u32, u32);
 
 struct Picture {
     format: Format,
@@ -67,7 +67,7 @@ impl ControllerOverlay {
         let alpha = if visible { (s.controller_opacity * 255.0).round() as u8 } else { 0 };
         let now = (View::new(pad), alpha, moving);
         self.win.update_dpi();
-        let format = (s.controller, s.controller_size, self.win.dpi());
+        let format = (s.controller, s.controller_rgb(), s.controller_size, self.win.dpi());
         let same_format = self.picture.as_ref().is_some_and(|p| p.format == format);
         if same_format && self.drawn == Some(now) {
             return Ok(());
@@ -100,10 +100,10 @@ impl ControllerOverlay {
 }
 
 fn new_picture(g: &Gdiplus, format: Format) -> Result<Picture> {
-    let (controller, size, dpi) = format;
+    let (controller, color, size, dpi) = format;
     let scale = SCALE * size as f32 / 100.0 * dpi as f32 / 96.0;
     let mut canvas = Canvas::new((WIDTH * scale).ceil() as i32, (HEIGHT * scale).ceil() as i32, scale)?;
-    skins::draw_base(&mut canvas, g, controller);
+    skins::draw_base(&mut canvas, g, controller, color);
     let base = canvas.pixels().to_vec();
     Ok(Picture { format, canvas, base })
 }

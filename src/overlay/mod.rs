@@ -1034,7 +1034,8 @@ mod tests {
                 .chain(hotkeys)
                 .chain([ID_UP, ID_ENTER]) // "Controller binds..."
                 .chain([ID_DOWN, ID_DOWN, ID_RIGHT, ID_ESC]) // button A: Jump -> Boost
-                .chain([ID_UP, ID_UP, ID_UP, ID_UP, ID_RIGHT]) // Xbox -> PS4
+                .chain([ID_UP, ID_UP, ID_UP, ID_UP, ID_RIGHT]) // colour: Default -> White
+                .chain([ID_UP, ID_RIGHT]) // Xbox -> PS4
                 .chain([ID_ESC, ID_MOVE, ID_MOVE, ID_QUIT]);
             for id in steps {
                 // SAFETY: posts a message to the thread that runs the loop.
@@ -1051,7 +1052,7 @@ mod tests {
 
         let (saved, notes) = config::load();
         assert!(notes.is_empty(), "{notes:?}");
-        assert_eq!(saved.controller, Controller::Ps4);
+        assert_eq!((saved.controller, saved.controller_color), (Controller::Ps4, config::BodyColor::White));
         assert_eq!(binds::text(&saved.controller_binds, PadButton::A), "Boost");
         assert_eq!(saved.controller_x, None); // move mode without dragging
     }

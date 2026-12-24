@@ -17,8 +17,10 @@ type Point = (f32, f32);
 type Curve = [f32; 6];
 
 /// The right half of a shape: start point and curves (see `Path::symmetric`).
+#[derive(Clone, Copy)]
 struct Outline(Point, &'static [Curve]);
 
+#[derive(Clone, Copy)]
 struct Skin {
     body: Outline,
     body_colors: (Argb, Argb),
@@ -41,6 +43,8 @@ struct Skin {
     start: Point,
     guide: Point,
     guide_r: f32,
+    touchpad: (Argb, Argb),
+    button_edge: Argb,
     /// Unpressed buttons, and the letters / symbols on them (None = in their own colour).
     button: Argb,
     symbol: Option<Argb>,
@@ -96,6 +100,8 @@ static XBOX: Skin = Skin {
     start: (222.0, 112.0),
     guide: (200.0, 84.0),
     guide_r: 11.0,
+    touchpad: (0, 0), // has none
+    button_edge: 0xFF4A_4D55,
     button: 0xFF0F_1012,
     symbol: None,
     face_colors: [0xFF6C_C644, 0xFFEF_4B4B, 0xFF3D_9BF0, 0xFFF7_BE2A],
@@ -148,6 +154,8 @@ static PS4: Skin = Skin {
     start: (261.0, 80.0),
     guide: (200.0, 164.0),
     guide_r: 8.0,
+    touchpad: (0xFF26_282E, 0xFF1C_1E22),
+    button_edge: 0xFF4A_4D55,
     button: 0xFF0E_0F12,
     symbol: None,
     face_colors: [0xFF7E_A8F0, 0xFFF0_6A72, 0xFFE0_8CC8, 0xFF3F_CFA6],
@@ -200,6 +208,8 @@ static PS5: Skin = Skin {
     start: (266.0, 78.0),
     guide: (200.0, 160.0),
     guide_r: 8.0,
+    touchpad: (0xFFFF_FFFF, 0xFFE3_E6EB),
+    button_edge: 0xFFB4_BAC4,
     button: 0xFFE4_E7EC,
     symbol: Some(0xFF7C_828E),
     face_colors: [0xFF4C_86F0, 0xFFE8_4F5A, 0xFFD8_6CB8, 0xFF22_B08A],
@@ -211,6 +221,31 @@ fn skin(controller: Controller) -> &'static Skin {
         Controller::Off | Controller::Xbox => &XBOX,
         Controller::Ps4 => &PS4,
         Controller::Ps5 => &PS5,
+    }
+}
+
+/// `c` moved toward `other` (0.0 = c, 1.0 = other).
+fn mix(c: [u8; 3], other: u8, amount: f32) -> Argb {
+    let [r, g, b] = c.map(|v| (f32::from(v) + (f32::from(other) - f32::from(v)) * amount).round() as u32);
+    0xFF00_0000 | (r << 16) | (g << 8) | b
+}
+
+impl Skin {
+    /// The same controller with a body in this colour.
+    fn colored(mut self, controller: Controller, c: [u8; 3]) -> Skin {
+        const WHITE: u8 = 255;
+        const BLACK: u8 = 0;
+        self.body_colors = (mix(c, WHITE, 0.08), mix(c, BLACK, 0.2));
+        self.edge = mix(c, WHITE, 0.4);
+        // On the other two, touchpad and buttons are black whatever the body is.
+        if controller == Controller::Ps5 {
+            let light = u32::from(c[0]) * 3 + u32::from(c[1]) * 6 + u32::from(c[2]) > 1400;
+            self.touchpad = (mix(c, WHITE, 0.25), mix(c, WHITE, 0.05));
+            self.button = if light { mix(c, WHITE, 0.45) } else { mix(c, WHITE, 0.14) };
+            self.button_edge = if light { mix(c, BLACK, 0.25) } else { mix(c, WHITE, 0.35) };
+            self.symbol = Some(if light { mix(c, BLACK, 0.55) } else { mix(c, WHITE, 0.75) });
+        }
+        self
     }
 }
 
@@ -365,9 +400,9 @@ fn touchpad(controller: Controller) -> Option<Path> {
     }
 }
 
-/// The parts that never change.
-pub fn draw_base(c: &mut Canvas, g: &Gdiplus, controller: Controller) {
-    let s = skin(controller);
+/// The parts that never change. `body`: another colour for the body than usual.
+pub fn draw_base(c: &mut Canvas, g: &Gdiplus, controller: Controller, body: Option<[u8; 3]>) {
+    let s = body.map_or(*skin(controller), |rgb| skin(controller).colored(controller, rgb));
     const OUTLINE: Argb = 0xC000_0000;
 
     for left in [true, false] {
@@ -397,13 +432,12 @@ pub fn draw_base(c: &mut Canvas, g: &Gdiplus, controller: Controller) {
     c.stroke(&body, s.edge, 1.3);
 
     if let Some(pad) = touchpad(controller) {
+        c.fill_gradient(&pad, s.touchpad.0, s.touchpad.1);
         if controller == Controller::Ps4 {
-            c.fill_gradient(&pad, 0xFF26_282E, 0xFF1C_1E22);
             c.stroke(&pad, 0xFF4A_4E58, 1.0);
             // the light bar
             c.fill(&Path::rounded(160.0, 66.5, 80.0, 2.5, 1.2), s.accent);
         } else {
-            c.fill_gradient(&pad, 0xFFFF_FFFF, 0xFFE3_E6EB);
             c.stroke(&pad, s.accent, 1.6);
         }
     }
@@ -419,7 +453,7 @@ pub fn draw_base(c: &mut Canvas, g: &Gdiplus, controller: Controller) {
         for (_, toward) in DPAD {
             let arm = dpad_arm(s.dpad, toward);
             c.fill(&arm, s.button);
-            c.stroke(&arm, if controller == Controller::Ps5 { 0xFFB4_BAC4 } else { 0xFF4A_4D55 }, 1.0);
+            c.stroke(&arm, s.button_edge, 1.0);
             let at = (dx + toward.0 * 18.0, dy + toward.1 * 18.0);
             c.fill(&arrow(at, toward, 3.0), s.symbol.unwrap_or(0xFF8A_8F9A));
         }
@@ -430,7 +464,7 @@ pub fn draw_base(c: &mut Canvas, g: &Gdiplus, controller: Controller) {
         let at = (s.face.0 + toward.0 * s.face_gap, s.face.1 + toward.1 * s.face_gap);
         let circle = Path::circle(at.0, at.1, s.face_r);
         c.fill(&circle, s.button);
-        c.stroke(&circle, if controller == Controller::Ps5 { 0xFFB4_BAC4 } else { 0xFF3E_4148 }, 1.0);
+        c.stroke(&circle, s.button_edge, 1.0);
         face_symbol(c, g, controller, b, at, s.face_r, s.symbol.unwrap_or(s.face_colors[i]));
     }
 
@@ -495,7 +529,9 @@ pub fn draw_live(c: &mut Canvas, g: &Gdiplus, controller: Controller, view: &Vie
 
     for (b, toward) in DPAD {
         if held(b) {
-            c.fill(&dpad_arm(s.dpad, toward), s.accent);
+            let arm = dpad_arm(s.dpad, toward);
+            c.fill(&arm, s.accent);
+            c.stroke(&arm, LIGHT, 1.0); // the body may have the same colour
             c.fill(&arrow((s.dpad.0 + toward.0 * 18.0, s.dpad.1 + toward.1 * 18.0), toward, 3.6), LIGHT);
         }
     }
@@ -511,6 +547,7 @@ pub fn draw_live(c: &mut Canvas, g: &Gdiplus, controller: Controller, view: &Vie
         if held(b) {
             c.stroke(&small_button(controller, at), fade(s.accent, 0.4), 6.0);
             c.fill(&small_button(controller, at), s.accent);
+            c.stroke(&small_button(controller, at), LIGHT, 1.0);
         }
     }
     if view.buttons & pad::GUIDE != 0 {
@@ -612,6 +649,7 @@ fn draw_texts(c: &mut Canvas, g: &Gdiplus, controller: Controller, view: &View, 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::config::{BodyColor, Settings};
 
     #[test]
     fn a_resting_stick_does_not_change_the_picture() {
@@ -621,6 +659,23 @@ mod tests {
         assert_ne!(View::new(&PadState { rt: 60, ..PadState::default() }), still);
         let v = View::new(&PadState { buttons: pad::A | pad::RB, rt: 255, ..PadState::default() });
         assert_eq!(v.held().collect::<Vec<_>>(), [PadButton::A, PadButton::RB, PadButton::RT]);
+    }
+
+    /// The same for the body colours.
+    #[test]
+    #[ignore]
+    fn controller_colors() {
+        let g = Gdiplus::start().unwrap();
+        let held = PadState { buttons: pad::A | pad::UP | pad::START | pad::RB, lt: 160, ..PadState::default() };
+        for controller in [Controller::Xbox, Controller::Ps4, Controller::Ps5] {
+            for color in [BodyColor::White, BodyColor::Black, BodyColor::Red, BodyColor::Yellow, BodyColor::Blue, BodyColor::Custom] {
+                let rgb = Settings { controller_color: color, ..Settings::default() }.controller_rgb();
+                let mut c = Canvas::new(WIDTH as i32, HEIGHT as i32, 1.0).unwrap();
+                draw_base(&mut c, &g, controller, rgb);
+                draw_live(&mut c, &g, controller, &View::new(&held), Some(&binds::defaults()));
+                c.save_png(&std::env::temp_dir().join(format!("rocketping-color-{controller:?}-{color:?}.png")));
+            }
+        }
     }
 
     /// Draws every controller, idle and in use, into PNG files in the temp folder:
@@ -636,7 +691,7 @@ mod tests {
         for controller in [Controller::Xbox, Controller::Ps4, Controller::Ps5] {
             for (name, state) in [("idle", PadState::default()), ("playing", turning), ("all", everything)] {
                 let mut c = Canvas::new((WIDTH * scale) as i32, (HEIGHT * scale) as i32, scale).unwrap();
-                draw_base(&mut c, &g, controller);
+                draw_base(&mut c, &g, controller, None);
                 let start = std::time::Instant::now();
                 draw_live(&mut c, &g, controller, &View::new(&state), Some(&binds));
                 let time = start.elapsed();
