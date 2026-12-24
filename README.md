@@ -71,8 +71,8 @@ mixed from red, green and blue.
 
 - **Position:** bottom left at first. Press F9, drag it, press F9 again.
 - **Controllers:** Xbox and Xbox-compatible ones, DualShock 4 and DualSense (USB or
-  Bluetooth). PlayStation support follows the known data formats but has not been tested with
-  a real controller yet. Others need a tool that makes them look like an Xbox controller.
+  Bluetooth). DualSense (PS5) has been tested with a real controller, DualShock 4 (PS4) not
+  yet. Others need a tool that makes them look like an Xbox controller.
 
 ## Easy Anti-Cheat
 
