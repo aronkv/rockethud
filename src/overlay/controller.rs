@@ -1,5 +1,5 @@
-//! The controller overlay: a second click-through window that shows the controller, what
-//! is pressed on it and what that does in the game.
+//! The controller overlay: a second click-through window that shows the controller and what
+//! is pressed on it.
 
 use std::time::{Duration, Instant};
 
@@ -88,8 +88,7 @@ impl ControllerOverlay {
                 c.fill(&area, 0x5000_0000);
                 c.stroke(&area, 0xFFFF_4500, 2.0);
             }
-            let texts = s.controller_show_binds.then_some(&s.controller_binds);
-            skins::draw_live(c, &self.gdiplus, s.controller, &now.0, texts);
+            skins::draw_live(c, &self.gdiplus, s.controller, &now.0);
             c.pixels(); // finish drawing before Windows reads the bitmap
         }
         self.win.present(c.dc(), c.width, c.height, alpha)?;

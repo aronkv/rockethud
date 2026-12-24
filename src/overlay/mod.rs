@@ -33,11 +33,11 @@ use crate::app::{App, AppEvent, LineKind, QUIT_REQUESTED, StopReason, Tone};
 use crate::config::{self, Controller, DEFAULT_OVERLAY_POS, KeySlot, OverlayMode, ScoreboardSource, Settings};
 use crate::pad::{PadButton, PadWatch};
 use crate::rl_config::{self, ScoreboardBinding};
-use crate::{binds, keys, log};
+use crate::{keys, log};
 use commands::{MouseKind, UiCmd};
 use controller::ControllerOverlay;
 use foreground::ForegroundWatch;
-use menu::{Action, Item, Page};
+use menu::{Action, Item};
 use render::{Rgb, tone_rgb};
 use tray::Tray;
 use visibility::{Inputs, Visibility};
@@ -101,7 +101,6 @@ type MenuFrame = (Vec<(String, Rgb)>, Option<usize>);
 
 struct MenuState {
     win: OverlayWindow,
-    page: Page,
     /// The selected row (kept by identity, so it survives rows appearing/disappearing).
     selected: Item,
     capture: Option<Capture>,
@@ -355,12 +354,11 @@ impl Gui<'_> {
                     self.open_menu();
                 }
             }
-            ID_ESC if self.menu.as_ref().is_some_and(|m| m.page == Page::Binds) => self.show_page(Page::Main),
             ID_ESC => self.close_menu(),
             ID_UP | ID_DOWN => self.move_selection(if id == ID_UP { -1 } else { 1 }),
             ID_LEFT | ID_RIGHT => {
-                if let Some(item) = self.menu.as_ref().map(|m| m.selected.clone()) {
-                    self.edit(|s| menu::change(&item, s, if id == ID_LEFT { -1 } else { 1 }));
+                if let Some(Item::Field(f)) = self.menu.as_ref().map(|m| m.selected.clone()) {
+                    self.edit(|s| menu::adjust(f, s, if id == ID_LEFT { -1 } else { 1 }));
                 }
             }
             ID_ENTER => {
@@ -509,7 +507,6 @@ impl Gui<'_> {
                 log::debug("menu opened");
                 self.menu = Some(MenuState {
                     win,
-                    page: Page::Main,
                     selected: Item::Field(menu::Field::Visibility),
                     capture: None,
                     message: None,
@@ -541,21 +538,9 @@ impl Gui<'_> {
         }
     }
 
-    fn show_page(&mut self, page: Page) {
-        if let Some(m) = &mut self.menu {
-            m.page = page;
-            m.message = None;
-            // From the binds page back to the row that opened it.
-            m.selected = match page {
-                Page::Main => Item::Action(Action::OpenBinds),
-                Page::Binds => Item::Bind(PadButton::RT),
-            };
-        }
-    }
-
     fn move_selection(&mut self, dir: i32) {
         if let Some(m) = &mut self.menu {
-            let items = menu::items(&self.settings, m.page);
+            let items = menu::items(&self.settings);
             let from = items.iter().position(|i| *i == m.selected).unwrap_or(0);
             m.selected = items[menu::next_selectable(&items, from, dir)].clone();
         }
@@ -564,7 +549,7 @@ impl Gui<'_> {
     /// Enter / click on a row. `dir` matters only for fields (click on "<" = back).
     fn activate(&mut self, item: Item, dir: i32) {
         match item {
-            Item::Field(_) | Item::Bind(_) => self.edit(|s| menu::change(&item, s, dir)),
+            Item::Field(f) => self.edit(|s| menu::adjust(f, s, dir)),
             Item::Key(slot) => self.start_capture(Capture::Key { slot, held_before: foreground::keys_down() }),
             Item::PadButton => {
                 let held_before = self.pad.buttons_down();
@@ -586,12 +571,6 @@ impl Gui<'_> {
                 });
                 self.set_message("Moved back: ping top left, controller bottom left.", false);
             }
-            Item::Action(Action::OpenBinds) => self.show_page(Page::Binds),
-            Item::Action(Action::Back) => self.show_page(Page::Main),
-            Item::Action(Action::ResetBinds) => {
-                self.edit(|s| s.controller_binds = binds::defaults());
-                self.set_message("Reset to the default bindings.", false);
-            }
             Item::Action(Action::Close) => self.close_menu(),
             _ => {}
         }
@@ -602,7 +581,7 @@ impl Gui<'_> {
         if m.capture.is_some() {
             return;
         }
-        let items = menu::items(&self.settings, m.page);
+        let items = menu::items(&self.settings);
         let row = (y - m.metrics.pad).checked_div(m.metrics.line_h).unwrap_or(-1);
         let hit = usize::try_from(row).ok().and_then(|r| items.get(r)).filter(|i| i.selectable()).cloned();
         let column = usize::try_from((x - m.metrics.pad).checked_div(m.metrics.char_w).unwrap_or(0)).unwrap_or(0);
@@ -629,13 +608,14 @@ impl Gui<'_> {
                 }
             }
             MouseKind::Right => {
-                if let Some(item) = hit {
-                    self.edit(|s| menu::change(&item, s, -1));
+                if let Some(Item::Field(f)) = hit {
+                    self.edit(|s| menu::adjust(f, s, -1));
                 }
             }
             MouseKind::Wheel(delta) => {
-                let item = m.selected.clone();
-                self.edit(|s| menu::change(&item, s, if delta > 0 { 1 } else { -1 }));
+                if let Item::Field(f) = m.selected {
+                    self.edit(|s| menu::adjust(f, s, if delta > 0 { 1 } else { -1 }));
+                }
             }
         }
     }
@@ -922,7 +902,7 @@ impl Gui<'_> {
         let game_rect = self.foreground.game_rect();
         let s = &self.settings;
         let Some(m) = &mut self.menu else { return };
-        let items = menu::items(s, m.page);
+        let items = menu::items(s);
 
         // Keep the selection on a row that exists (rows come and go with the settings).
         if !items.contains(&m.selected) {
@@ -986,7 +966,7 @@ mod tests {
         // SAFETY: as in run().
         let _ = unsafe { SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
         let s = Settings { overlay_mode: OverlayMode::Scoreboard, ..Settings::default() };
-        let items = menu::items(&s, Page::Main);
+        let items = menu::items(&s);
         let ctx = menu::Context { auto_binding: Some("Tab / LB".into()), capturing: None };
         let mut lines: Vec<(String, Rgb)> = items
             .iter()
@@ -1007,7 +987,7 @@ mod tests {
     }
 
     /// Runs the real loop for a few seconds and presses the hotkeys by itself: menu, next
-    /// controller, binds page, move mode, quit. Needs no game and leaves the real settings
+    /// controller and colour, move mode, quit. Needs no game and leaves the real settings
     /// alone. `cargo test overlay_walk_through -- --ignored --nocapture`
     #[test]
     #[ignore]
@@ -1032,9 +1012,7 @@ mod tests {
                 .into_iter()
                 .chain(up_from_first_row)
                 .chain(hotkeys)
-                .chain([ID_UP, ID_ENTER]) // "Controller binds..."
-                .chain([ID_DOWN, ID_DOWN, ID_RIGHT, ID_ESC]) // button A: Jump -> Boost
-                .chain([ID_UP, ID_UP, ID_UP, ID_UP, ID_RIGHT]) // colour: Default -> White
+                .chain([ID_UP, ID_UP, ID_UP, ID_RIGHT]) // colour: Default -> White
                 .chain([ID_UP, ID_RIGHT]) // Xbox -> PS4
                 .chain([ID_ESC, ID_MOVE, ID_MOVE, ID_QUIT]);
             for id in steps {
@@ -1053,7 +1031,6 @@ mod tests {
         let (saved, notes) = config::load();
         assert!(notes.is_empty(), "{notes:?}");
         assert_eq!((saved.controller, saved.controller_color), (Controller::Ps4, config::BodyColor::White));
-        assert_eq!(binds::text(&saved.controller_binds, PadButton::A), "Boost");
         assert_eq!(saved.controller_x, None); // move mode without dragging
     }
 

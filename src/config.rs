@@ -10,7 +10,6 @@ use std::path::PathBuf;
 use clap::{Parser, ValueEnum};
 use serde::{Deserialize, Serialize};
 
-use crate::binds::{self, Binds};
 use crate::keys;
 use crate::select::Rules;
 
@@ -124,10 +123,6 @@ pub struct Settings {
     /// Size in percent.
     pub controller_size: u32,
     pub controller_opacity: f64,
-    /// Show what the held buttons do.
-    pub controller_show_binds: bool,
-    /// Last, because it is a table in the file.
-    pub controller_binds: Binds,
 }
 
 pub const DEFAULT_OVERLAY_POS: (i32, i32) = (20, 20);
@@ -179,8 +174,6 @@ impl Default for Settings {
             controller_y: None,
             controller_size: 100,
             controller_opacity: 0.9,
-            controller_show_binds: true,
-            controller_binds: binds::defaults(),
         }
     }
 }
@@ -304,7 +297,6 @@ impl Settings {
         self.scoreboard_hide_delay_ms = self.scoreboard_hide_delay_ms.min(5000);
         self.controller_size = self.controller_size.clamp(50, 250);
         self.controller_opacity = self.controller_opacity.clamp(0.1, 1.0);
-        binds::sanitize(&mut self.controller_binds);
         if crate::pad::PadButton::from_name(&self.scoreboard_button).is_none() {
             notes.push(format!("unknown controller button '{}'; using LB", self.scoreboard_button));
             self.scoreboard_button = d.scoreboard_button.clone();
@@ -613,12 +605,10 @@ mod tests {
 
     #[test]
     fn controller_settings_in_the_file() {
-        let text = "controller = \"ps5\"\ncontroller_color = \"custom\"\ncontroller_custom_color = [1, 2, 255]\ncontroller_x = -900\ncontroller_y = 40\n\
-                    [controller_binds]\nA = \"Boost\"\nDPadUp = \"Nice shot!\"\n";
+        let text = "controller = \"ps5\"\ncontroller_color = \"custom\"\ncontroller_custom_color = [1, 2, 255]\ncontroller_x = -900\ncontroller_y = 40\n";
         let s: Settings = toml::from_str(text).unwrap();
         assert_eq!((s.controller, s.controller_x), (Controller::Ps5, Some(-900)));
         assert_eq!(s.controller_rgb(), Some([1, 2, 255]));
-        assert_eq!(binds::text(&s.controller_binds, crate::pad::PadButton::DPadUp), "Nice shot!");
         assert_eq!(toml::from_str::<Settings>(&toml::to_string_pretty(&s).unwrap()).unwrap(), s);
     }
 

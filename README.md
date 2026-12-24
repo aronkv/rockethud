@@ -18,8 +18,8 @@ Frankfurt, Hesse, Germany
   and packet loss.
 - Finds the match server by watching your own network traffic, no setup needed.
 - Can stay visible, or show only while you hold the scoreboard key or button.
-- Optional controller overlay: an Xbox, PS4 or PS5 controller that shows what you press and
-  what it does (Boost, Jump, ...).
+- Optional controller overlay: an Xbox, PS4 or PS5 controller that shows what you press,
+  in the color you like.
 - Light: about 6 MB of memory and almost no CPU. It runs at low priority, so the game
   always goes first. The controller overlay adds a few MB and, while you move the sticks, up
   to about 6% of one CPU core.
@@ -65,16 +65,11 @@ button. It starts with the game's default bindings (Tab / LB). If you use others
 ![Xbox, PS4 and PS5 controller with pressed buttons](docs/controllers.png)
 
 Press F6 and set **Show controller** to Xbox, PS4 or PS5. This only chooses the drawing: any
-of the supported controllers works with any of the three. Size, opacity and the texts can be
-changed in the same menu, and so can the color: ready-made ones (white, black, red, ...) or
-**Custom**, mixed from red, green and blue.
+of the supported controllers works with any of the three. Size, opacity and color can be
+changed in the same menu. There are ready-made colors (white, black, red, ...) and **Custom**,
+mixed from red, green and blue.
 
 - **Position:** bottom left at first. Press F9, drag it, press F9 again.
-- **Binds:** there are texts for driving and the camera; other buttons (scoreboard, chat, ...)
-  only light up. They start with the game's default bindings. If you changed yours in the
-  game, open **Controller binds...** in the menu and set them there too. The game stores them
-  encrypted, so RocketPing cannot read them. For texts of your own, edit
-  `[controller_binds]` in `%APPDATA%\RocketPing\config.toml` while RocketPing is closed.
 - **Controllers:** Xbox and Xbox-compatible ones, DualShock 4 and DualSense (USB or
   Bluetooth). PlayStation support follows the known data formats but has not been tested with
   a real controller yet. Others need a tool that makes them look like an Xbox controller.

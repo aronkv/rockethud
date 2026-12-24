@@ -13,7 +13,6 @@
 
 use std::time::{Duration, Instant};
 
-use serde::{Deserialize, Serialize};
 use windows::Win32::Foundation::{HWND, LPARAM};
 use windows::Win32::UI::Input::XboxController::{XINPUT_STATE, XInputGetState};
 
@@ -63,7 +62,7 @@ impl PadState {
 }
 
 /// A controller button, named like on an Xbox pad.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PadButton {
     A,
     B,

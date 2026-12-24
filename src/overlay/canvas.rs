@@ -157,9 +157,8 @@ impl Gdiplus {
         Result::Ok(started)
     }
 
-    /// Bold text as an outline. `x` is the left edge, or the middle if `centred`; `cy` is
-    /// the middle of the capital letters.
-    pub fn text(&self, text: &str, x: f32, cy: f32, size: f32, centred: bool) -> Path {
+    /// Bold text as an outline. `cx` is its middle, `cy` the middle of the capital letters.
+    pub fn text(&self, text: &str, cx: f32, cy: f32, size: f32) -> Path {
         let wide: Vec<u16> = text.encode_utf16().chain([0]).collect();
         let outline = |x: f32| {
             let p = Path::new();
@@ -173,13 +172,7 @@ impl Gdiplus {
         };
         // GDI+ leaves some room before the first letter, so measure where it really starts.
         let b = outline(0.0).bounds();
-        outline(x - b.X - if centred { b.Width / 2.0 } else { 0.0 })
-    }
-}
-
-impl Path {
-    pub fn width(&self) -> f32 {
-        self.bounds().Width
+        outline(cx - b.X - b.Width / 2.0)
     }
 }
 

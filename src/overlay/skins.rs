@@ -1,16 +1,15 @@
 //! The controller drawings. All measures are design units: the picture is WIDTH x HEIGHT,
-//! the controller itself about 400 x 270, with room below for the texts.
+//! which the controller fills.
 //!
 //! The picture has two layers: `draw_base` is everything that never changes, `draw_live`
-//! adds the sticks, the pressed buttons and the texts.
+//! adds the sticks and the pressed buttons.
 
 use super::canvas::{Argb, Canvas, Gdiplus, Path, fade};
-use crate::binds::{self, Binds};
 use crate::config::Controller;
 use crate::pad::{self, ALL, PadButton, PadState};
 
 pub const WIDTH: f32 = 400.0;
-pub const HEIGHT: f32 = 330.0;
+pub const HEIGHT: f32 = 270.0;
 const MIDDLE: f32 = WIDTH / 2.0;
 
 type Point = (f32, f32);
@@ -249,31 +248,15 @@ impl Skin {
     }
 }
 
-/// The name of a button as printed on this controller.
-pub fn button_name(controller: Controller, b: PadButton) -> &'static str {
-    use PadButton::*;
-    let playstation = matches!(controller, Controller::Ps4 | Controller::Ps5);
+/// What is printed on a shoulder button or trigger of this controller.
+fn shoulder_label(controller: Controller, b: PadButton) -> &'static str {
     match b {
-        DPadUp => "D-pad up",
-        DPadDown => "D-pad down",
-        DPadLeft => "D-pad left",
-        DPadRight => "D-pad right",
-        Back if controller == Controller::Ps4 => "Share",
-        Back if playstation => "Create",
-        Back => "View",
-        Start if playstation => "Options",
-        Start => "Menu",
-        _ if !playstation => b.name(),
-        A => "Cross",
-        B => "Circle",
-        X => "Square",
-        Y => "Triangle",
-        LB => "L1",
-        RB => "R1",
-        LT => "L2",
-        RT => "R2",
-        LS => "L3",
-        RS => "R3",
+        _ if controller == Controller::Xbox => b.name(),
+        PadButton::LB => "L1",
+        PadButton::RB => "R1",
+        PadButton::LT => "L2",
+        PadButton::RT => "R2",
+        _ => b.name(),
     }
 }
 
@@ -357,7 +340,7 @@ const FACE: [(PadButton, Point); 4] =
 fn face_symbol(c: &mut Canvas, g: &Gdiplus, controller: Controller, b: PadButton, at: Point, r: f32, color: Argb) {
     let (x, y) = at;
     if controller == Controller::Xbox {
-        return c.fill(&g.text(b.name(), x, y, r * 1.2, true), color);
+        return c.fill(&g.text(b.name(), x, y, r * 1.2), color);
     }
     let s = r * 0.48;
     let shape = match b {
@@ -494,8 +477,8 @@ pub fn draw_base(c: &mut Canvas, g: &Gdiplus, controller: Controller, body: Opti
     }
 }
 
-/// Sticks, pressed buttons and the texts below, on top of the base.
-pub fn draw_live(c: &mut Canvas, g: &Gdiplus, controller: Controller, view: &View, texts: Option<&Binds>) {
+/// Sticks and pressed buttons, on top of the base.
+pub fn draw_live(c: &mut Canvas, g: &Gdiplus, controller: Controller, view: &View) {
     let s = skin(controller);
     let held = |b: PadButton| view.held().any(|h| h == b);
     const LIGHT: Argb = 0xFFFF_FFFF;
@@ -516,7 +499,7 @@ pub fn draw_live(c: &mut Canvas, g: &Gdiplus, controller: Controller, view: &Vie
             c.clipped(None, &[&bumper_shape, &body], |c| c.stroke(&trigger_shape, 0xFF9A_9EA8, 1.4));
         }
         let at = mirrored(s.trigger_label, left);
-        c.fill(&g.text(button_name(controller, trigger), at.0, at.1, 12.0, true), LIGHT);
+        c.fill(&g.text(shoulder_label(controller, trigger), at.0, at.1, 12.0), LIGHT);
         if held(bumper) {
             c.clipped(None, &[&body], |c| {
                 c.fill(&bumper_shape, s.accent);
@@ -524,7 +507,7 @@ pub fn draw_live(c: &mut Canvas, g: &Gdiplus, controller: Controller, view: &Vie
             });
         }
         let at = mirrored(s.bumper_label, left);
-        c.fill(&g.text(button_name(controller, bumper), at.0, at.1, 8.5, true), LIGHT);
+        c.fill(&g.text(shoulder_label(controller, bumper), at.0, at.1, 8.5), LIGHT);
     }
 
     for (b, toward) in DPAD {
@@ -576,74 +559,6 @@ pub fn draw_live(c: &mut Canvas, g: &Gdiplus, controller: Controller, view: &Vie
         c.stroke(&cap, if moved || held(b) { s.accent } else { 0xFF6A_6E78 }, if moved { 2.2 } else { 1.3 });
         c.stroke(&Path::circle(cx, cy, r * 0.66), if held(b) { LIGHT } else { 0xFF5C_6069 }, 1.0);
     }
-
-    if let Some(binds) = texts {
-        draw_texts(c, g, controller, view, binds);
-    }
-}
-
-/// "(B) Boost   [RT] Drive": what the held buttons do, centred below the controller.
-fn draw_texts(c: &mut Canvas, g: &Gdiplus, controller: Controller, view: &View, binds: &Binds) {
-    const TOP: f32 = 280.0;
-    const ROW: f32 = 25.0;
-    const PILL: f32 = 21.0;
-    const GAP: f32 = 5.0;
-    let s = skin(controller);
-
-    /// One pill with its measured widths.
-    struct Pill {
-        button: PadButton,
-        icon_w: f32,
-        width: f32,
-        text: String,
-    }
-    let pills: Vec<Pill> = view
-        .held()
-        .filter(|b| !binds::text(binds, *b).is_empty())
-        .map(|button| {
-            let text = binds::text(binds, button).to_string();
-            let round = FACE.iter().chain(&DPAD).any(|(b, _)| *b == button);
-            let icon_w = if round { 15.0 } else { g.text(button_name(controller, button), 0.0, 0.0, 9.0, false).width() + 8.0 };
-            let width = 3.0 + icon_w + 5.0 + g.text(&text, 0.0, 0.0, 12.0, false).width() + 8.0;
-            Pill { button, icon_w, width, text }
-        })
-        .collect();
-
-    // Fill two rows; more does not fit (and hardly anyone holds that many buttons).
-    let mut rows: [(f32, Vec<Pill>); 2] = Default::default();
-    let mut row = 0;
-    for pill in pills {
-        if !rows[row].1.is_empty() && rows[row].0 + GAP + pill.width > WIDTH {
-            row += 1;
-        }
-        let Some((width, list)) = rows.get_mut(row) else { break };
-        *width += pill.width + if list.is_empty() { 0.0 } else { GAP };
-        list.push(pill);
-    }
-
-    for (i, (width, list)) in rows.iter().enumerate() {
-        let y = TOP + ROW * i as f32;
-        let cy = y + PILL / 2.0;
-        let mut x = MIDDLE - width / 2.0;
-        for Pill { button, icon_w, width, text } in list {
-            c.fill(&Path::rounded(x, y, *width, PILL, PILL / 2.0), 0xD014_161A);
-            let icon = (x + 3.0 + icon_w / 2.0, cy);
-            let face = FACE.iter().position(|(b, _)| b == button);
-            let arm = DPAD.iter().find(|(b, _)| b == button);
-            if let Some(i) = face {
-                c.fill(&Path::circle(icon.0, icon.1, 7.5), s.face_colors[i]);
-                face_symbol(c, g, controller, *button, icon, 7.5, 0xFFFF_FFFF);
-            } else if let Some((_, toward)) = arm {
-                c.fill(&Path::circle(icon.0, icon.1, 7.5), s.accent);
-                c.fill(&arrow(icon, *toward, 4.0), 0xFFFF_FFFF);
-            } else {
-                c.fill(&Path::rounded(x + 3.0, cy - 7.5, *icon_w, 15.0, 7.5), s.accent);
-                c.fill(&g.text(button_name(controller, *button), icon.0, icon.1, 9.0, true), 0xFFFF_FFFF);
-            }
-            c.fill(&g.text(text, x + 3.0 + icon_w + 5.0, cy, 12.0, false), 0xFFFF_FFFF);
-            x += width + GAP;
-        }
-    }
 }
 
 #[cfg(test)]
@@ -672,7 +587,7 @@ mod tests {
                 let rgb = Settings { controller_color: color, ..Settings::default() }.controller_rgb();
                 let mut c = Canvas::new(WIDTH as i32, HEIGHT as i32, 1.0).unwrap();
                 draw_base(&mut c, &g, controller, rgb);
-                draw_live(&mut c, &g, controller, &View::new(&held), Some(&binds::defaults()));
+                draw_live(&mut c, &g, controller, &View::new(&held));
                 c.save_png(&std::env::temp_dir().join(format!("rocketping-color-{controller:?}-{color:?}.png")));
             }
         }
@@ -685,7 +600,6 @@ mod tests {
     fn controller_pictures() {
         let g = Gdiplus::start().unwrap();
         let scale = 1.6;
-        let binds = binds::defaults();
         let turning = PadState { buttons: pad::B | pad::X, rt: 255, left: (30000, 9000), ..PadState::default() };
         let everything = PadState { buttons: 0xFFFF, lt: 255, rt: 120, left: (-32768, 0), right: (0, 32767) };
         for controller in [Controller::Xbox, Controller::Ps4, Controller::Ps5] {
@@ -693,7 +607,7 @@ mod tests {
                 let mut c = Canvas::new((WIDTH * scale) as i32, (HEIGHT * scale) as i32, scale).unwrap();
                 draw_base(&mut c, &g, controller, None);
                 let start = std::time::Instant::now();
-                draw_live(&mut c, &g, controller, &View::new(&state), Some(&binds));
+                draw_live(&mut c, &g, controller, &View::new(&state));
                 let time = start.elapsed();
                 let path = std::env::temp_dir().join(format!("rocketping-{controller:?}-{name}.png"));
                 c.save_png(&path);
