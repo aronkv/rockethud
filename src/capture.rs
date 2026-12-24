@@ -34,7 +34,7 @@ static PKTMON_USED: AtomicBool = AtomicBool::new(false);
 /// Our own temp folder, unique per process so two copies cannot clash. pktmon runs in it:
 /// in memory mode it ignores `--file-name` and always writes PktMon.etl to the current folder.
 fn temp_folder() -> PathBuf {
-    std::env::temp_dir().join(format!("rocketping-{}", std::process::id()))
+    std::env::temp_dir().join(format!("rockethud-{}", std::process::id()))
 }
 
 fn remove_temp_files() {
@@ -100,7 +100,7 @@ impl PktmonCapture {
         pktmon(&["filter", "remove"])?;
         if ports.len() <= MAX_FILTERS {
             for port in ports {
-                pktmon(&["filter", "add", "RocketPing", "-t", "UDP", "-p", &port.to_string()])?;
+                pktmon(&["filter", "add", "RocketHUD", "-t", "UDP", "-p", &port.to_string()])?;
             }
         }
         self.filtered = Some(ports.to_vec());

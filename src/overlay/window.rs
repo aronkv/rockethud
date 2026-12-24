@@ -178,8 +178,8 @@ impl OverlayWindow {
         unsafe {
             let instance = GetModuleHandleW(None).context("GetModuleHandleW")?;
             let (class, proc_, cursor, click_through) = match kind {
-                Kind::Overlay => (w!("RocketPingOverlay"), wndproc as WndProc, IDC_SIZEALL, WS_EX_TRANSPARENT),
-                Kind::Menu => (w!("RocketPingMenu"), menu_wndproc as WndProc, IDC_HAND, WINDOW_EX_STYLE(0)),
+                Kind::Overlay => (w!("RocketHUDOverlay"), wndproc as WndProc, IDC_SIZEALL, WS_EX_TRANSPARENT),
+                Kind::Menu => (w!("RocketHUDMenu"), menu_wndproc as WndProc, IDC_HAND, WINDOW_EX_STYLE(0)),
             };
             let wc = WNDCLASSW {
                 lpfnWndProc: Some(proc_),
@@ -194,7 +194,7 @@ impl OverlayWindow {
             let hwnd = CreateWindowExW(
                 ex,
                 class,
-                w!("RocketPing overlay"),
+                w!("RocketHUD overlay"),
                 WS_POPUP,
                 x,
                 y,

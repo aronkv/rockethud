@@ -981,7 +981,7 @@ mod tests {
         win.show();
         win.keep_on_top();
         let r = win.rect();
-        let path = std::env::temp_dir().join("rocketping-menu-rect.txt");
+        let path = std::env::temp_dir().join("rockethud-menu-rect.txt");
         std::fs::write(path, format!("{},{},{},{}", r.left, r.top, r.right - r.left, r.bottom - r.top)).unwrap();
         std::thread::sleep(Duration::from_secs(4));
     }
@@ -996,7 +996,7 @@ mod tests {
         use windows::Win32::System::Threading::GetCurrentThreadId;
         use windows::Win32::UI::WindowsAndMessaging::PostThreadMessageW;
 
-        let dir = std::env::temp_dir().join("rocketping-walk-through");
+        let dir = std::env::temp_dir().join("rockethud-walk-through");
         // SAFETY: only this test runs (it is ignored by default) and no thread reads it yet.
         unsafe { std::env::set_var("APPDATA", &dir) };
         let _ = std::fs::remove_file(config::config_path().unwrap());

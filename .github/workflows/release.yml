@@ -37,10 +37,10 @@ jobs:
         run: |
           ./tools/third-party-licenses.ps1
           New-Item -ItemType Directory dist | Out-Null
-          Copy-Item target/release/rocketping.exe dist/
-          $files = 'dist/rocketping.exe', 'README.md', 'LICENSE', 'THIRD-PARTY-LICENSES.txt'
-          Compress-Archive -Path $files -DestinationPath dist/rocketping.zip
-          $sums = foreach ($f in 'rocketping.exe', 'rocketping.zip') {
+          Copy-Item target/release/rockethud.exe dist/
+          $files = 'dist/rockethud.exe', 'README.md', 'LICENSE', 'THIRD-PARTY-LICENSES.txt'
+          Compress-Archive -Path $files -DestinationPath dist/rockethud.zip
+          $sums = foreach ($f in 'rockethud.exe', 'rockethud.zip') {
             (Get-FileHash "dist/$f" -Algorithm SHA256).Hash.ToLower() + "  $f"
           }
           [IO.File]::WriteAllText("$PWD/dist/SHA256SUMS.txt", ($sums -join "`n") + "`n")
@@ -50,14 +50,14 @@ jobs:
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
           subject-path: |
-            dist/rocketping.exe
-            dist/rocketping.zip
+            dist/rockethud.exe
+            dist/rockethud.zip
 
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           $notes = "SHA-256:`n`n``````text`n$(Get-Content dist/SHA256SUMS.txt -Raw)``````"
-          gh release create $env:GITHUB_REF_NAME dist/rocketping.exe dist/rocketping.zip dist/SHA256SUMS.txt `
+          gh release create $env:GITHUB_REF_NAME dist/rockethud.exe dist/rockethud.zip dist/SHA256SUMS.txt `
             THIRD-PARTY-LICENSES.txt --repo $env:GITHUB_REPOSITORY --verify-tag --generate-notes --notes $notes
           if ($LASTEXITCODE -ne 0) { throw 'gh release create failed' }

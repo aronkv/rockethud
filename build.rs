@@ -1,10 +1,10 @@
-//! Embeds the icon, version info and manifest (assets/rocketping.rc) into the exe.
+//! Embeds the icon, version info and manifest (assets/rockethud.rc) into the exe.
 
 fn main() {
     println!("cargo:rerun-if-changed=assets");
     let release = std::env::var("PROFILE").is_ok_and(|p| p == "release");
     let macros: &[&str] = if release { &["REQUIRE_ADMIN"] } else { &[] };
-    embed_resource::compile("assets/rocketping.rc", macros)
+    embed_resource::compile("assets/rockethud.rc", macros)
         .manifest_required()
         .expect("could not embed the resources (is the Windows SDK installed?)");
 

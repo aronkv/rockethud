@@ -46,7 +46,8 @@ pub fn keep_thread_responsive() {
     let _ = unsafe { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST) };
 }
 
-/// Held while RocketPing runs. Two copies would stop each other's pktmon capture.
+/// Held while RocketHUD runs. Two copies would stop each other's pktmon capture. The name is
+/// from version 0.1.0, when it was called RocketPing: that one must not run next to it either.
 pub struct SingleInstance(HANDLE);
 
 impl SingleInstance {

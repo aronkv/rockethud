@@ -40,7 +40,7 @@ impl IcmpPinger {
     }
 
     pub fn ping(&self, ip: Ipv4Addr) -> PingOutcome {
-        let data = *b"RocketPing RocketPing RocketPing"; // 32 bytes payload, like Windows ping
+        let data = *b"RocketHUD RocketHUD RocketHUD..."; // 32 bytes payload, like Windows ping
         // Reply buffer: one ICMP_ECHO_REPLY + payload + 8 bytes (documented minimum), with
         // room to spare. u64 elements keep it aligned for the struct cast below.
         let mut reply = [0u64; 64];

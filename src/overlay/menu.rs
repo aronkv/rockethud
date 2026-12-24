@@ -73,7 +73,7 @@ pub struct Context {
 
 /// The rows, depending on the current settings (scoreboard rows only when relevant).
 pub fn items(s: &Settings) -> Vec<Item> {
-    let mut v = vec![Item::Title("ROCKETPING  -  SETTINGS"), Item::Field(Field::Visibility)];
+    let mut v = vec![Item::Title("ROCKETHUD  -  SETTINGS"), Item::Field(Field::Visibility)];
     v.push(Item::Note(match s.overlay_mode {
         OverlayMode::Always if s.only_in_rocket_league => "Always visible while Rocket League is in front.".into(),
         OverlayMode::Always => "Always visible.".into(),
@@ -257,7 +257,7 @@ fn key_label(slot: KeySlot) -> &'static str {
         KeySlot::Menu => "Open this menu",
         KeySlot::Hide => "Hide / show overlay",
         KeySlot::Move => "Move overlay",
-        KeySlot::Quit => "Quit RocketPing",
+        KeySlot::Quit => "Quit RocketHUD",
         KeySlot::Scoreboard => "Scoreboard key",
     }
 }

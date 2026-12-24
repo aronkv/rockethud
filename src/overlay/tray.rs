@@ -88,7 +88,7 @@ impl Tray {
         // SAFETY: standard class registration and window creation with static strings.
         unsafe {
             let instance = GetModuleHandleW(None).context("GetModuleHandleW")?;
-            let class = w!("RocketPingTray");
+            let class = w!("RocketHUDTray");
             let wc = WNDCLASSW {
                 lpfnWndProc: Some(tray_wndproc),
                 hInstance: instance.into(),
@@ -100,7 +100,7 @@ impl Tray {
             let hwnd = CreateWindowExW(
                 WINDOW_EX_STYLE(0),
                 class,
-                w!("RocketPing"),
+                w!("RocketHUD"),
                 WS_POPUP,
                 0,
                 0,
@@ -130,7 +130,7 @@ impl Tray {
             hIcon: self.icon,
             ..Default::default()
         };
-        copy_text(&mut nid.szTip, "RocketPing (Rocket League server ping)");
+        copy_text(&mut nid.szTip, "RocketHUD (Rocket League overlay)");
         nid
     }
 
@@ -151,7 +151,7 @@ impl Tray {
         nid.uFlags |= NIF_INFO;
         nid.dwInfoFlags = NIIF_USER | NIIF_LARGE_ICON;
         nid.hBalloonIcon = self.big_icon;
-        copy_text(&mut nid.szInfoTitle, "RocketPing");
+        copy_text(&mut nid.szInfoTitle, "RocketHUD");
         copy_text(&mut nid.szInfo, text);
         // SAFETY: the struct is fully initialised and outlives the call.
         let ok = unsafe { Shell_NotifyIconW(NIM_MODIFY, &nid) }.as_bool();
@@ -167,7 +167,7 @@ impl Tray {
             let _ = AppendMenuW(menu, MF_STRING, MENU_SETTINGS as usize, w!("Settings..."));
             let _ = AppendMenuW(menu, MF_STRING, MENU_SHOW_HIDE as usize, show_hide);
             let _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
-            let _ = AppendMenuW(menu, MF_STRING, MENU_QUIT as usize, w!("Quit RocketPing"));
+            let _ = AppendMenuW(menu, MF_STRING, MENU_QUIT as usize, w!("Quit RocketHUD"));
             let mut pt = POINT::default();
             let _ = GetCursorPos(&mut pt);
             // Documented requirement: without this the menu does not close when you

@@ -197,9 +197,9 @@ impl App {
                 lines
             }
             (Phase::Listening, _) => {
-                vec![(LineKind::Status, "RocketPing: listening for game traffic...".into(), Tone::Gray)]
+                vec![(LineKind::Status, "RocketHUD: listening for game traffic...".into(), Tone::Gray)]
             }
-            _ => vec![(LineKind::Status, "RocketPing: waiting for a match".into(), Tone::Gray)],
+            _ => vec![(LineKind::Status, "RocketHUD: waiting for a match".into(), Tone::Gray)],
         }
     }
 

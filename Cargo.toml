@@ -1,10 +1,10 @@
 [package]
-name = "rocketping"
+name = "rockethud"
 version = "0.1.0"
 edition = "2024"
 description = "Rocket League server locator and live ping (unofficial, passive observation only)"
 license = "GPL-3.0-or-later"
-repository = "https://github.com/aronkv/rocketping"
+repository = "https://github.com/aronkv/rockethud"
 publish = false # distributed as an exe, not on crates.io
 
 [dependencies]

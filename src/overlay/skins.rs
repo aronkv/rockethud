@@ -588,7 +588,7 @@ mod tests {
                 let mut c = Canvas::new(WIDTH as i32, HEIGHT as i32, 1.0).unwrap();
                 draw_base(&mut c, &g, controller, rgb);
                 draw_live(&mut c, &g, controller, &View::new(&held));
-                c.save_png(&std::env::temp_dir().join(format!("rocketping-color-{controller:?}-{color:?}.png")));
+                c.save_png(&std::env::temp_dir().join(format!("rockethud-color-{controller:?}-{color:?}.png")));
             }
         }
     }
@@ -609,7 +609,7 @@ mod tests {
                 let start = std::time::Instant::now();
                 draw_live(&mut c, &g, controller, &View::new(&state));
                 let time = start.elapsed();
-                let path = std::env::temp_dir().join(format!("rocketping-{controller:?}-{name}.png"));
+                let path = std::env::temp_dir().join(format!("rockethud-{controller:?}-{name}.png"));
                 c.save_png(&path);
                 println!("{} (live layer: {time:?})", path.display());
             }

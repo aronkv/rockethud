@@ -1,4 +1,4 @@
-//! RocketPing: find the Rocket League match server from your own network traffic and
+//! RocketHUD: find the Rocket League match server from your own network traffic and
 //! show its location and live ping. Observation only: it never touches the game.
 
 // Release builds have no console window (see console.rs); dev builds keep the terminal.
@@ -52,8 +52,17 @@ fn main() -> ExitCode {
             return ExitCode::from(e.exit_code() as u8);
         }
     };
+    // Before the settings: a running 0.1.0 still uses its old settings folder.
+    let Some(instance) = SingleInstance::acquire() else {
+        console::error(
+            "RocketHUD (or RocketPing, its old name) is already running. Look for its icon next to the clock (right click: Settings, Quit).",
+        );
+        return ExitCode::FAILURE;
+    };
+    let mut notes = config::move_old_folders();
     // Settings file (created with defaults on the first run), flags on top.
-    let (file_settings, mut notes) = config::load();
+    let (file_settings, load_notes) = config::load();
+    notes.extend(load_notes);
     let mut settings = file_settings.clone();
     cli.apply(&mut settings);
     notes.extend(settings.sanitize());
@@ -63,11 +72,6 @@ fn main() -> ExitCode {
     if use_console {
         console::open();
     }
-    let Some(instance) = SingleInstance::acquire() else {
-        console::error("RocketPing is already running. Look for its icon next to the clock (right click: Settings, Quit).");
-        console::wait_for_enter();
-        return ExitCode::FAILURE;
-    };
 
     let log_path = if cli.debug { start_debug_log(&cli, &settings) } else { None };
     if !notes.is_empty() {
@@ -101,12 +105,12 @@ fn main() -> ExitCode {
     code
 }
 fn start_debug_log(cli: &Cli, settings: &Settings) -> Option<PathBuf> {
-    let path = std::env::current_exe().ok()?.with_file_name("rocketping-debug.log");
+    let path = std::env::current_exe().ok()?.with_file_name("rockethud-debug.log");
     if let Err(e) = log::init(&path) {
         eprintln!("Could not create the debug log {}: {e}", path.display());
         return None;
     }
-    log::debug(&format!("RocketPing {} debug log", env!("CARGO_PKG_VERSION")));
+    log::debug(&format!("RocketHUD {} debug log", env!("CARGO_PKG_VERSION")));
     if let Ok(out) = system::system_command("cmd.exe").args(["/c", "ver"]).output() {
         log::debug(&format!("Windows: {}", String::from_utf8_lossy(&out.stdout).trim()));
     }
@@ -146,12 +150,12 @@ fn run(cli: &Cli, cfg: Settings, file_settings: Settings, log_path: Option<&Path
     println!("=== Rocket League server: location + live ping ===");
 
     if !is_admin() {
-        bail!("Administrator rights are needed for the packet capture (pktmon). Right click rocketping.exe, choose 'Run as administrator'.");
+        bail!("Administrator rights are needed for the packet capture (pktmon). Right click rockethud.exe, choose 'Run as administrator'.");
     }
     let pids = ports::game_pids();
     log::debug(&format!("game pids: {pids:?}"));
     if pids.is_empty() {
-        bail!("Rocket League is not running. Start the game first, then start RocketPing.");
+        bail!("Rocket League is not running. Start the game first, then start RocketHUD.");
     }
     let game_ports = ports::game_udp_ports(&pids);
     log::debug(&format!("game UDP ports: {game_ports:?}"));

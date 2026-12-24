@@ -1,4 +1,4 @@
-# Collects the license texts of all Rust crates used by RocketPing into
+# Collects the license texts of all Rust crates used by RocketHUD into
 # THIRD-PARTY-LICENSES.txt. The exe contains their code, and most of these licenses ask
 # for their text to be shipped with it. Run from the project folder: pwsh tools/third-party-licenses.ps1
 $ErrorActionPreference = 'Stop'
@@ -8,7 +8,7 @@ if ($LASTEXITCODE -ne 0) { throw 'cargo metadata failed' }
 $crates = ($json | ConvertFrom-Json).packages | Where-Object { $_.source } | Sort-Object name, version
 
 $out = [System.Text.StringBuilder]::new()
-[void]$out.AppendLine("RocketPing uses the following Rust crates.`nThe license texts follow below the list.`n")
+[void]$out.AppendLine("RocketHUD uses the following Rust crates.`nThe license texts follow below the list.`n")
 $texts = [ordered]@{}   # license text -> crates that ship it
 foreach ($c in $crates) {
     $id = "$($c.name) $($c.version)"

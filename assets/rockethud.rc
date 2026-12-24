@@ -2,7 +2,7 @@
 #pragma code_page(65001)
 
 // Icon 1: shown by Explorer and used for the tray icon.
-1 ICON "rocketping.ico"
+1 ICON "rockethud.ico"
 
 // 24 = RT_MANIFEST. Only release builds ask for administrator rights (UAC prompt);
 // otherwise "cargo test" could not start its test program from a normal terminal.
@@ -21,11 +21,11 @@ BEGIN
     BEGIN
         BLOCK "040904B0"
         BEGIN
-            VALUE "FileDescription", "RocketPing - Rocket League server ping (unofficial)"
-            VALUE "ProductName", "RocketPing"
+            VALUE "FileDescription", "RocketHUD - Rocket League server ping and controller overlay (unofficial)"
+            VALUE "ProductName", "RocketHUD"
             VALUE "FileVersion", "0.1.0"
             VALUE "ProductVersion", "0.1.0"
-            VALUE "OriginalFilename", "rocketping.exe"
+            VALUE "OriginalFilename", "rockethud.exe"
         END
     END
     BLOCK "VarFileInfo"

@@ -23,7 +23,7 @@ fn has_window() -> bool {
     !unsafe { GetConsoleWindow() }.0.is_null()
 }
 
-/// Output goes to a file or another program (`rocketping --verify > out.txt`).
+/// Output goes to a file or another program (`rockethud --verify > out.txt`).
 fn redirected() -> bool {
     // SAFETY: plain queries; an invalid handle just gives "unknown type".
     let kind = unsafe { GetStdHandle(STD_OUTPUT_HANDLE).map(|h| GetFileType(h)) };
@@ -72,7 +72,7 @@ pub fn error(text: &str) {
         eprintln!("\nERROR: {text}");
     } else {
         // SAFETY: the strings live during the call.
-        unsafe { MessageBoxW(None, &HSTRING::from(text), w!("RocketPing"), MB_OK | MB_ICONERROR) };
+        unsafe { MessageBoxW(None, &HSTRING::from(text), w!("RocketHUD"), MB_OK | MB_ICONERROR) };
     }
 }
 
@@ -81,6 +81,6 @@ pub fn info(text: &str) {
         println!("{text}");
     } else {
         // SAFETY: the strings live during the call.
-        unsafe { MessageBoxW(None, &HSTRING::from(text), w!("RocketPing"), MB_OK | MB_ICONINFORMATION) };
+        unsafe { MessageBoxW(None, &HSTRING::from(text), w!("RocketHUD"), MB_OK | MB_ICONINFORMATION) };
     }
 }

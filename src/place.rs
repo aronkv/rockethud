@@ -16,7 +16,7 @@ use serde_json::{Map, Value};
 use crate::config::app_data_dir;
 use crate::log;
 
-const USER_AGENT: &str = concat!("RocketPing/", env!("CARGO_PKG_VERSION"), " (Rocket League server ping tool)");
+const USER_AGENT: &str = concat!("RocketHUD/", env!("CARGO_PKG_VERSION"), " (Rocket League server ping tool)");
 
 /// Rounded "lat,lon" with 2 decimals: the cache key and what is sent.
 pub fn rounded_key(lat: f64, lon: f64) -> String {

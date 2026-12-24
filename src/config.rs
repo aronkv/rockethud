@@ -1,11 +1,11 @@
 //! Settings.
 //!
-//! - `Settings` is saved in %APPDATA%\RocketPing\config.toml (created with defaults on
+//! - `Settings` is saved in %APPDATA%\RocketHUD\config.toml (created with defaults on
 //!   the first run). The settings window edits it live.
 //! - `Cli` holds the command-line flags. A flag overrides the file for this run only;
 //!   the file itself is not changed by flags.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use clap::{Parser, ValueEnum};
 use serde::{Deserialize, Serialize};
@@ -324,18 +324,33 @@ impl Settings {
     }
 }
 
-/// %LOCALAPPDATA%\RocketPing: caches (place names).
+/// Up to version 0.1.0 the program was called RocketPing: take over its folders, once.
+/// Returns notes for the user.
+pub fn move_old_folders() -> Vec<String> {
+    let folders = ["APPDATA", "LOCALAPPDATA"].into_iter().filter_map(std::env::var_os);
+    folders.filter_map(|f| move_old_folder(Path::new(&f)).err()).collect()
+}
+
+fn move_old_folder(base: &Path) -> Result<(), String> {
+    let (old, new) = (base.join("RocketPing"), base.join("RocketHUD"));
+    if !old.is_dir() || new.exists() {
+        return Ok(());
+    }
+    std::fs::rename(&old, &new).map_err(|e| format!("cannot rename {} to RocketHUD: {e}", old.display()))
+}
+
+/// %LOCALAPPDATA%\RocketHUD: caches (place names).
 pub fn app_data_dir() -> Option<PathBuf> {
-    Some(PathBuf::from(std::env::var_os("LOCALAPPDATA")?).join("RocketPing"))
+    Some(PathBuf::from(std::env::var_os("LOCALAPPDATA")?).join("RocketHUD"))
 }
 
-/// %APPDATA%\RocketPing\config.toml
+/// %APPDATA%\RocketHUD\config.toml
 pub fn config_path() -> Option<PathBuf> {
-    Some(PathBuf::from(std::env::var_os("APPDATA")?).join("RocketPing").join("config.toml"))
+    Some(PathBuf::from(std::env::var_os("APPDATA")?).join("RocketHUD").join("config.toml"))
 }
 
-const FILE_HEADER: &str = "# RocketPing settings. Change them in the tray menu > Settings, or edit this file\n\
-# while RocketPing is closed. Delete the file to get the defaults back.\n\n";
+const FILE_HEADER: &str = "# RocketHUD settings. Change them in the tray menu > Settings, or edit this file\n\
+# while RocketHUD is closed. Delete the file to get the defaults back.\n\n";
 
 /// Load the settings file; create it with defaults on the first run.
 /// Returns the settings and notes for the user (problems found in the file).
@@ -380,10 +395,10 @@ pub fn save(s: &Settings) -> Result<(), String> {
 #[derive(Parser, Debug, Clone)]
 #[command(
     version,
-    about = "Rocket League server locator and live ping. Passive observation only: reads your own network traffic, never touches the game.\nSettings are saved in %APPDATA%\\RocketPing\\config.toml; flags override them for one run."
+    about = "Rocket League server locator and live ping. Passive observation only: reads your own network traffic, never touches the game.\nSettings are saved in %APPDATA%\\RocketHUD\\config.toml; flags override them for one run."
 )]
 pub struct Cli {
-    /// Write a detailed log (rocketping-debug.log next to the exe) to send when something breaks.
+    /// Write a detailed log (rockethud-debug.log next to the exe) to send when something breaks.
     #[arg(long)]
     pub debug: bool,
 
@@ -614,13 +629,30 @@ mod tests {
 
     #[test]
     fn flags_override_only_when_given() {
-        let cli = Cli::parse_from(["RocketPing", "--warn-ms", "40", "--overlay-mode", "scoreboard", "--tui"]);
+        let cli = Cli::parse_from(["RocketHUD", "--warn-ms", "40", "--overlay-mode", "scoreboard", "--tui"]);
         let mut s = Settings { bad_ms: 120, ..Settings::default() };
         cli.apply(&mut s);
         assert_eq!(s.warn_ms, 40);
         assert_eq!(s.bad_ms, 120); // not given -> file value kept
         assert_eq!(s.overlay_mode, OverlayMode::Scoreboard);
         assert!(!s.overlay);
+    }
+
+    #[test]
+    fn old_folder_is_taken_over_once() {
+        let base = std::env::temp_dir().join(format!("rockethud-move-{}", std::process::id()));
+        let (old, new) = (base.join("RocketPing"), base.join("RocketHUD").join("config.toml"));
+        let write_old = |text| {
+            std::fs::create_dir_all(&old).unwrap();
+            std::fs::write(old.join("config.toml"), text).unwrap();
+        };
+        write_old("first");
+        move_old_folder(&base).unwrap();
+        assert!(!old.exists());
+        write_old("second");
+        move_old_folder(&base).unwrap(); // the new settings win
+        assert_eq!(std::fs::read_to_string(&new).unwrap(), "first");
+        std::fs::remove_dir_all(&base).unwrap();
     }
 
     #[test]
